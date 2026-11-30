@@ -5,9 +5,9 @@ quota and reset countdown visible in the status bar.
 
 ## Features
 
-- See the percentage of premium requests used and the time until reset.
+- See the percentage of premium requests used or remaining and the time until reset.
 - Click the status bar item for plan, quota, reset, and last-updated details.
-- Get a yellow warning at 75% used and a red warning at 90% used.
+- Get a yellow warning at 75% used and a red warning at 90% used in either display mode.
 - Keep the countdown current without making extra network requests.
 - Reuse your existing VS Code GitHub sign-in, with an explicit sign-in command
   available when needed.
@@ -48,6 +48,7 @@ anywhere except `api.github.com`. No telemetry.
 | --- | --- | --- |
 | `copilotStatusBar.refreshIntervalSeconds` | `300` | How often to re-fetch Copilot quota from GitHub. |
 | `copilotStatusBar.countdownUpdateIntervalSeconds` | `60` | How often to update the local reset countdown without making a network request. |
+| `copilotStatusBar.displayMode` | `Used` | Show the percentage of quota used (`Used`) or remaining (`Remaining`). |
 
 ## Commands
 

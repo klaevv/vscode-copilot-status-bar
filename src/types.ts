@@ -3,6 +3,7 @@ export interface QuotaSnapshot {
   entitlement: number;
   unlimited: boolean;
   percentRemaining: number;
+  percentUsed: number;
   overageEnabled: boolean;
   overageUsed: number;
   resetDate: Date | null;
@@ -10,3 +11,5 @@ export interface QuotaSnapshot {
   resetDateHasTime: boolean;
   capturedAt: Date;
 }
+
+export type DisplayMode = "Used" | "Remaining";

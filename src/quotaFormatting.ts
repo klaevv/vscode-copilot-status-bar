@@ -1,6 +1,16 @@
+import { DisplayMode, QuotaSnapshot } from "./types";
+
 export function percentUsed(percentRemaining: number): number {
   if (!Number.isFinite(percentRemaining)) return 0;
   return Math.round(Math.min(100, Math.max(0, 100 - percentRemaining)));
+}
+
+export function formatQuotaUsage(snapshot: QuotaSnapshot, displayMode: DisplayMode): string {
+  if (snapshot.unlimited) return "Unlimited";
+  if (displayMode === "Remaining") {
+    return `${100 - snapshot.percentUsed}% remaining`;
+  }
+  return `${snapshot.percentUsed}% used`;
 }
 
 export function formatDuration(totalSeconds: number): string {

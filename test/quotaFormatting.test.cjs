@@ -2,9 +2,29 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const {
   formatDuration,
+  formatQuotaUsage,
   percentUsed,
   resetText,
 } = require("../out/quotaFormatting.js");
+
+test("formatQuotaUsage labels used and remaining quota", () => {
+  for (const [percentRemaining, used, remaining] of [
+    [25.4, 75, 25],
+    [42.5, 58, 42],
+    [-20, 100, 0],
+    [120, 0, 100],
+  ]) {
+    const snapshot = { unlimited: false, percentRemaining, percentUsed: percentUsed(percentRemaining) };
+    assert.equal(formatQuotaUsage(snapshot, "Used"), `${used}% used`);
+    assert.equal(formatQuotaUsage(snapshot, "Remaining"), `${remaining}% remaining`);
+  }
+});
+
+test("formatQuotaUsage shows unlimited quota in either mode", () => {
+  const snapshot = { unlimited: true, percentRemaining: 100, percentUsed: 0 };
+  assert.equal(formatQuotaUsage(snapshot, "Used"), "Unlimited");
+  assert.equal(formatQuotaUsage(snapshot, "Remaining"), "Unlimited");
+});
 
 test("percentUsed converts remaining quota and clamps invalid ranges", () => {
   assert.equal(percentUsed(100), 0);

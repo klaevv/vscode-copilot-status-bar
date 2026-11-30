@@ -1,3 +1,4 @@
+import { percentUsed } from "./quotaFormatting";
 import { QuotaSnapshot } from "./types";
 
 type JsonObject = Record<string, unknown>;
@@ -52,11 +53,14 @@ export function parseCopilotUserResponse(
   const resetDate =
     parsedResetDate && Number.isFinite(parsedResetDate.getTime()) ? parsedResetDate : null;
 
+  const percentRemaining = requiredNumber(field, "percent_remaining");
+
   return {
     planName: optionalNonEmptyString(value.copilot_plan) ?? "unknown",
     entitlement: requiredNumber(field, "entitlement"),
     unlimited: requiredBoolean(field, "unlimited"),
-    percentRemaining: requiredNumber(field, "percent_remaining"),
+    percentRemaining,
+    percentUsed: percentUsed(percentRemaining),
     overageEnabled: requiredBoolean(field, "overage_permitted"),
     overageUsed: requiredNumber(field, "overage_count"),
     resetDate,

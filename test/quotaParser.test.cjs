@@ -7,7 +7,7 @@ const paidQuota = {
   unlimited: false,
   overage_count: 2,
   overage_permitted: true,
-  percent_remaining: 42.5,
+  percent_remaining: 42.56789,
 };
 
 test("parses paid quota and prefers the timestamped reset date", () => {
@@ -27,7 +27,8 @@ test("parses paid quota and prefers the timestamped reset date", () => {
 
   assert.equal(result.planName, "business");
   assert.equal(result.entitlement, 300);
-  assert.equal(result.percentRemaining, 42.5);
+  assert.equal(result.percentRemaining, 42.56789);
+  assert.equal(result.percentUsed, 57);
   assert.equal(result.overageEnabled, true);
   assert.equal(result.overageUsed, 2);
   assert.equal(result.resetDate?.toISOString(), "2026-09-01T08:30:00.000Z");
@@ -66,13 +67,15 @@ test("rejects missing or malformed quota data", () => {
     () => parseCopilotUserResponse({ quota_snapshots: {} }),
     /no recognizable quota snapshot/,
   );
-  assert.throws(
-    () =>
-      parseCopilotUserResponse({
-        quota_snapshots: {
-          premium_interactions: { ...paidQuota, percent_remaining: "42" },
-        },
-      }),
-    /invalid percent_remaining/,
-  );
+  for (const percentRemaining of [undefined, null, "42", true, NaN, Infinity]) {
+    assert.throws(
+      () =>
+        parseCopilotUserResponse({
+          quota_snapshots: {
+            premium_interactions: { ...paidQuota, percent_remaining: percentRemaining },
+          },
+        }),
+      /invalid percent_remaining/,
+    );
+  }
 });
