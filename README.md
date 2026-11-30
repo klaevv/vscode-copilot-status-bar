@@ -22,25 +22,15 @@ quota and reset countdown visible in the status bar.
 If the status bar says **Sign in**, click it or run **Copilot Status Bar: Sign
 In to GitHub** from the Command Palette.
 
-## How it works — please read
+## How it works
 
-GitHub Copilot does not write any local usage/quota log file (unlike some
-other AI CLI tools). To show real quota numbers, this extension:
+The extension silently reuses your VS Code GitHub session with the `user:email`
+scope. It uses that session’s access token to request quota directly from
+`https://api.github.com/copilot_internal/user`. To open a sign-in prompt, run
+**Copilot Status Bar: Sign In to GitHub**.
 
-1. Silently reuses your existing GitHub authentication session
-   (`vscode.authentication`, scope `user:email`) — the same minimal scope
-   Copilot itself uses. No new sign-in prompt appears unless you explicitly
-   run **Copilot Status Bar: Sign In to GitHub**.
-2. Exchanges that session for a short-lived Copilot token via
-   `https://api.github.com/copilot_internal/v2/token`.
-3. Fetches quota data from `https://api.github.com/copilot_internal/user`.
-
-**These are undocumented, internal GitHub endpoints** — the same ones the
-official GitHub Copilot Chat extension uses internally, but they are not a
-published/stable public API. They can change or stop working at any time
-without notice. This extension does not request any scopes beyond the
-minimum needed, does not persist tokens to disk, and does not send data
-anywhere except `api.github.com`. No telemetry.
+The quota endpoint is an undocumented GitHub API and can change or stop working
+without notice.
 
 ## Settings
 
@@ -80,6 +70,9 @@ anywhere except `api.github.com`. No telemetry.
 For bugs and support requests, use the [GitHub issue tracker](https://github.com/klaevv/vscode-copilot-status-bar/issues).
 
 ## Development
+
+See the [architecture and code guidelines](ARCHITECTURE.md) for module boundaries,
+offline behavior, and test expectations.
 
 ```sh
 npm ci

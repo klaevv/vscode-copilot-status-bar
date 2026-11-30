@@ -8,14 +8,14 @@ const QUOTA_URL = "https://api.github.com/copilot_internal/user";
 const USER_AGENT = "vscode-copilot-status-bar";
 
 export async function getSilentGitHubSession(): Promise<vscode.AuthenticationSession | undefined> {
-  return vscode.authentication.getSession(GITHUB_AUTH_PROVIDER_ID, GITHUB_SCOPES, { createIfNone: false });
+  return vscode.authentication.getSession(GITHUB_AUTH_PROVIDER_ID, GITHUB_SCOPES, { silent: true });
 }
 
 export async function signIn(): Promise<vscode.AuthenticationSession | undefined> {
   return vscode.authentication.getSession(GITHUB_AUTH_PROVIDER_ID, GITHUB_SCOPES, { createIfNone: true });
 }
 
-// Reads a short, non-sensitive slice of an error response body for diagnostics.
+// TODO(#6): log a status category instead; response bodies stay out of logs.
 async function safeBodySnippet(res: Response): Promise<string> {
   try {
     return (await res.text()).slice(0, 200);
