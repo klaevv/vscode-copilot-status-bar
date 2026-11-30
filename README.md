@@ -41,6 +41,48 @@ without notice.
 | `copilotStatusBar.displayMode` | `Used` | Show the percentage of quota used (`Used`) or remaining (`Remaining`). |
 | `copilotStatusBar.showContextUsage` | `false` | Experimental: show how many tokens the latest chat reply had in context, e.g. `ctx 21.4k`. |
 
+## Context tokens (experimental)
+
+Turn on `copilotStatusBar.showContextUsage` to add the size of the latest chat
+context to the status bar:
+
+`Premium 42% used · ctx 21.4k · resets 3d 4h`
+
+`ctx 21.4k` means the most recent model call had about 21,400 tokens in context.
+Hover for the exact count. There is no percentage, because the logs do not
+reliably record the model's limit.
+
+**Which reply is shown.** The latest model call among this window's chats,
+whichever chat you are looking at. The extension checks every 5 seconds, so the
+figure changes after a reply is logged, not when you switch chats. A new chat
+keeps showing the previous figure until its first reply, however old it is.
+
+**What is counted**
+
+| Chat | Tokens counted | Which sessions |
+| --- | --- | --- |
+| Copilot agent | input and output | started in a folder open in the window |
+| Claude agent | input, including cached input, and output | VS Code's agent, for a folder open in the window |
+| Codex agent | the call's total | VS Code's agent, for a folder open in the window |
+| Other VS Code chat | prompt and output | the window's most recently written session |
+
+The figure can differ from the context widget in the chat view. Widgets round
+differently, and the Claude agent's widget appears to leave out cached tokens.
+
+**When `ctx` is missing or looks wrong**
+
+- It appears only while the quota is showing.
+- Without a local folder open, such as in an empty or remote window, agent
+  sessions are not read.
+- Session logs over 20 MB are ignored, so an older session's figure can appear
+  instead.
+- Codex sessions are searched only in the 30 most recent days that have one.
+- Tool data moved with a custom home directory is not found.
+
+**Support.** This relies on internal log formats that VS Code, Copilot, Claude,
+and Codex can change without notice. See [Privacy and security](#privacy-and-security)
+for what is read.
+
 ## Commands
 
 | Command | Description |
