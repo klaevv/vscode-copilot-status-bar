@@ -1,4 +1,4 @@
-import { DisplayMode, QuotaSnapshot } from "./types";
+import { ContextUsage, DisplayMode, QuotaSnapshot } from "./types";
 
 export function percentUsed(percentRemaining: number): number {
   if (!Number.isFinite(percentRemaining)) return 0;
@@ -11,6 +11,17 @@ export function formatQuotaUsage(snapshot: QuotaSnapshot, displayMode: DisplayMo
     return `${100 - snapshot.percentUsed}% remaining`;
   }
   return `${snapshot.percentUsed}% used`;
+}
+
+export function formatTokenCount(tokens: number): string {
+  if (tokens < 1000) return `${Math.round(tokens)}`;
+  const thousands = Math.round(tokens / 100) / 10;
+  if (thousands < 1000) return `${thousands}k`;
+  return `${Math.round(tokens / 100_000) / 10}M`;
+}
+
+export function formatContextUsage({ usedTokens }: ContextUsage): string {
+  return `ctx ${formatTokenCount(usedTokens)}`;
 }
 
 export function formatDuration(totalSeconds: number): string {

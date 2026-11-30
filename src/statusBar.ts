@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
-import { formatResetDate, formatQuotaUsage, resetText } from "./quotaFormatting";
-import { DisplayMode, QuotaSnapshot, QuotaViewState } from "./types";
+import { formatContextUsage, formatResetDate, formatQuotaUsage, resetText } from "./quotaFormatting";
+import { ContextUsage, DisplayMode, QuotaSnapshot, QuotaViewState } from "./types";
 
 const STATUS_BAR_PRIORITY = 100;
 const WARNING_THRESHOLD = 75;
@@ -17,7 +17,7 @@ export class StatusBar {
     this.item.dispose();
   }
 
-  update(state: QuotaViewState, displayMode: DisplayMode) {
+  update(state: QuotaViewState, displayMode: DisplayMode, context: ContextUsage | null) {
     switch (state.kind) {
       case "signedOut":
         this.item.text = "$(github) Sign in";
@@ -32,17 +32,23 @@ export class StatusBar {
         this.item.backgroundColor = undefined;
         break;
       case "ok":
-        this.renderSnapshot(state.snapshot, state.stale, displayMode);
+        this.renderSnapshot(state.snapshot, state.stale, displayMode, context);
         break;
     }
     this.item.show();
   }
 
-  private renderSnapshot(snapshot: QuotaSnapshot, stale: boolean, displayMode: DisplayMode) {
+  private renderSnapshot(
+    snapshot: QuotaSnapshot,
+    stale: boolean,
+    displayMode: DisplayMode,
+    context: ContextUsage | null,
+  ) {
     const label = formatQuotaUsage(snapshot, displayMode);
     const staleSuffix = stale ? " (stale)" : "";
-    this.item.text = `$(github) Premium ${label}${staleSuffix} · resets ${resetText(snapshot.resetDate, snapshot.resetDateHasTime)}`;
-    this.item.tooltip = renderTooltip(snapshot, stale, label);
+    const contextSegment = context ? ` · ${formatContextUsage(context)}` : "";
+    this.item.text = `$(github) Premium ${label}${staleSuffix}${contextSegment} · resets ${resetText(snapshot.resetDate, snapshot.resetDateHasTime)}`;
+    this.item.tooltip = renderTooltip(snapshot, stale, label, context);
     this.item.command = "copilotStatusBar.showUsage";
 
     if (!snapshot.unlimited) {
@@ -60,7 +66,12 @@ export class StatusBar {
   }
 }
 
-function renderTooltip(snapshot: QuotaSnapshot, stale: boolean, usage: string): vscode.MarkdownString {
+function renderTooltip(
+  snapshot: QuotaSnapshot,
+  stale: boolean,
+  usage: string,
+  context: ContextUsage | null,
+): vscode.MarkdownString {
   const md = new vscode.MarkdownString(undefined, true);
   md.appendMarkdown("**Copilot premium request quota**\n\n");
   // TODO(#7): planName is remote text; render it literally.
@@ -76,6 +87,9 @@ function renderTooltip(snapshot: QuotaSnapshot, stale: boolean, usage: string): 
   md.appendMarkdown(
     snapshot.resetDate ? `Resets: ${formatResetDate(snapshot.resetDate, snapshot.resetDateHasTime)}\n\n` : "Reset date unknown\n\n",
   );
+  if (context) {
+    md.appendMarkdown(`Latest chat context: ${context.usedTokens.toLocaleString()} tokens\n\n`);
+  }
   if (stale) {
     md.appendMarkdown("_Last refresh failed — showing most recently known values._\n\n");
   }

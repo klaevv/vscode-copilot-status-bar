@@ -39,6 +39,7 @@ without notice.
 | `copilotStatusBar.refreshIntervalSeconds` | `300` | How often to re-fetch Copilot quota from GitHub. |
 | `copilotStatusBar.countdownUpdateIntervalSeconds` | `60` | How often to update the local reset countdown without making a network request. |
 | `copilotStatusBar.displayMode` | `Used` | Show the percentage of quota used (`Used`) or remaining (`Remaining`). |
+| `copilotStatusBar.showContextUsage` | `false` | Experimental: show how many tokens the latest chat reply had in context, e.g. `ctx 21.4k`. |
 
 ## Commands
 
@@ -57,6 +58,13 @@ without notice.
 - Access tokens are held in memory only and are never written to disk.
 - Requests are sent only to `https://api.github.com`.
 - The extension collects no analytics or telemetry.
+- Only if you turn on `showContextUsage`, the extension reads VS Code's local
+  chat session files for the current window, and Copilot agent session files in
+  `~/.copilot/session-state` (shared with Copilot CLI) to find those started in
+  an open folder, and Claude session files for open folders under
+  `~/.claude/projects` (shared with Claude Code) and Codex session files under
+  `~/.codex/sessions` (shared with Codex). Those files contain your conversations; the extension takes token counts from them and
+  does not log, store, or send their contents.
 
 ## Troubleshooting
 

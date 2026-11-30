@@ -1,0 +1,197 @@
+import { ContextUsage } from "./types";
+
+// Parses chat session logs. Both formats are internal to VS Code or Copilot and
+// may change; anything unrecognized yields null instead of a guess.
+
+type JsonObject = Record<string, unknown>;
+
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+function isObject(value: unknown): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function child(value: unknown, key: string): unknown {
+  return isObject(value) ? value[key] : undefined;
+}
+
+function count(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
+}
+
+// Log entries: 0 = initial state, 1 = set, 2 = append (after truncating to `i`), 3 = delete.
+function applyEntry(state: JsonObject, entry: JsonObject): void {
+  const path = entry.k;
+  if (!Array.isArray(path) || path.length === 0) return;
+  const keys = path.map(String);
+  if (keys.some((key) => FORBIDDEN_KEYS.has(key))) return;
+
+  let target: any = state;
+  for (const key of keys.slice(0, -1)) {
+    target = target[key];
+    if (typeof target !== "object" || target === null) return;
+  }
+  const last = keys[keys.length - 1];
+
+  if (entry.kind === 1) {
+    target[last] = entry.v;
+  } else if (entry.kind === 2) {
+    const list: unknown[] = Array.isArray(target[last]) ? target[last] : [];
+    const length = count(entry.i);
+    if (length !== undefined) list.length = length;
+    if (Array.isArray(entry.v)) {
+      for (const item of entry.v) list.push(item);
+    }
+    target[last] = list;
+  } else if (entry.kind === 3) {
+    delete target[last];
+  }
+}
+
+function replay(log: string): JsonObject | null {
+  let state: JsonObject | null = null;
+  for (const line of log.split("\n")) {
+    let entry: unknown;
+    try {
+      entry = JSON.parse(line);
+    } catch {
+      continue; // blank or partially written line
+    }
+    if (!isObject(entry)) continue;
+    if (entry.kind === 0) {
+      state = isObject(entry.v) ? entry.v : null;
+    } else if (state) {
+      applyEntry(state, entry);
+    }
+  }
+  return state;
+}
+
+// Returns the usage of the latest request that reported tokens, or null.
+export function parseChatSessionLog(log: string): ContextUsage | null {
+  const state = replay(log);
+  const requests = state?.requests;
+  if (!Array.isArray(requests)) return null;
+
+  for (let index = requests.length - 1; index >= 0; index--) {
+    const request: unknown = requests[index];
+    const resultMetadata = child(child(request, "result"), "metadata");
+    const reported = child(request, "contextUsage");
+    const promptTokens =
+      count(child(request, "promptTokens")) ?? count(child(resultMetadata, "promptTokens"));
+    const outputTokens =
+      count(child(request, "lastCallCompletionTokens")) ??
+      count(child(resultMetadata, "outputTokens")) ??
+      0;
+    const usedTokens =
+      count(child(reported, "currentTokens")) ??
+      (promptTokens === undefined ? undefined : promptTokens + outputTokens);
+    if (usedTokens === undefined) continue;
+
+    const at = count(child(request, "timestamp"));
+    return { usedTokens, ...(at === undefined ? {} : { at }) };
+  }
+  return null;
+}
+
+function parseLine(line: string): JsonObject | null {
+  try {
+    const value: unknown = JSON.parse(line);
+    return isObject(value) ? value : null;
+  } catch {
+    return null; // blank or partially written line
+  }
+}
+
+function timestamp(entry: JsonObject): { at?: number } {
+  const at = typeof entry.timestamp === "string" ? Date.parse(entry.timestamp) : NaN;
+  return Number.isFinite(at) ? { at } : {};
+}
+
+// The working directory an agent session was started in.
+export function parseAgentSessionCwd(log: string): string | null {
+  const end = log.indexOf("\n");
+  const first = parseLine(end === -1 ? log : log.slice(0, end));
+  if (first?.type !== "session.start") return null;
+  const cwd = child(child(first.data, "context"), "cwd");
+  return typeof cwd === "string" && cwd.length > 0 ? cwd : null;
+}
+
+// Each model call records its token usage; the latest main-agent call is the
+// current context. Subagents have their own context, and side calls such as
+// title generation carry no prompt limit.
+export function parseAgentSessionLog(log: string): ContextUsage | null {
+  let usage: ContextUsage | null = null;
+  for (const line of log.split("\n")) {
+    const event = parseLine(line);
+    if (event?.type !== "session.usage_record" || event.agentId) continue;
+    const record = child(event.data, "usage");
+    const inputTokens = count(child(record, "inputTokens"));
+    if (inputTokens === undefined || !count(child(record, "maxPromptTokens"))) continue;
+    usage = {
+      ...timestamp(event),
+      usedTokens: inputTokens + (count(child(record, "outputTokens")) ?? 0),
+    };
+  }
+  return usage;
+}
+
+// VS Code's Claude agent runs through the TypeScript SDK; the terminal CLI and
+// the Claude Code extension share the directory under other entrypoints.
+const CLAUDE_AGENT_ENTRYPOINT = "sdk-ts";
+
+// Whether a Claude session log belongs to the agent, or null if not yet known.
+export function isClaudeAgentLog(log: string): boolean | null {
+  for (const line of log.split("\n")) {
+    const entrypoint = parseLine(line)?.entrypoint;
+    if (typeof entrypoint === "string") return entrypoint === CLAUDE_AGENT_ENTRYPOINT;
+  }
+  return null;
+}
+
+// Context is everything the latest main-agent call sent and received, including
+// cached input. VS Code's widget leaves cached tokens out, so the two differ.
+export function parseClaudeSessionLog(log: string): ContextUsage | null {
+  let usage: ContextUsage | null = null;
+  for (const line of log.split("\n")) {
+    const entry = parseLine(line);
+    if (entry?.type !== "assistant" || entry.isSidechain) continue;
+    const tokens = child(entry.message, "usage");
+    const usedTokens = [
+      "input_tokens",
+      "cache_creation_input_tokens",
+      "cache_read_input_tokens",
+      "output_tokens",
+    ].reduce((sum, key) => sum + (count(child(tokens, key)) ?? 0), 0);
+    if (usedTokens === 0) continue; // synthetic messages report no usage
+    usage = { ...timestamp(entry), usedTokens };
+  }
+  return usage;
+}
+
+// VS Code's Codex agent; the Codex CLI and extension use other originators.
+const CODEX_AGENT_ORIGINATOR = "vscode_agent_host";
+
+// The working directory of a Codex agent session; false for other Codex clients
+// and subagents, or null if the log cannot be classified yet.
+export function parseCodexSessionCwd(log: string): string | false | null {
+  const end = log.indexOf("\n");
+  const first = parseLine(end === -1 ? log : log.slice(0, end));
+  if (first?.type !== "session_meta") return null;
+  const originator = child(first.payload, "originator");
+  const subagent = child(child(first.payload, "source"), "subagent");
+  const cwd = child(first.payload, "cwd");
+  return originator === CODEX_AGENT_ORIGINATOR && !subagent && typeof cwd === "string" && cwd ? cwd : false;
+}
+
+// Codex logs the token usage of each model call.
+export function parseCodexSessionLog(log: string): ContextUsage | null {
+  let usage: ContextUsage | null = null;
+  for (const line of log.split("\n")) {
+    const entry = parseLine(line);
+    if (entry?.type !== "event_msg" || child(entry.payload, "type") !== "token_count") continue;
+    const usedTokens = count(child(child(child(entry.payload, "info"), "last_token_usage"), "total_tokens"));
+    if (usedTokens) usage = { ...timestamp(entry), usedTokens };
+  }
+  return usage;
+}

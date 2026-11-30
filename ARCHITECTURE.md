@@ -4,13 +4,13 @@ Shows Copilot premium-request quota and its reset countdown in the VS Code statu
 
 ## Pure core and shell
 
-- **Pure core** — [`quotaParser.ts`](src/quotaParser.ts), [`quotaFormatting.ts`](src/quotaFormatting.ts), [`quotaRefresh.ts`](src/quotaRefresh.ts), [`types.ts`](src/types.ts): data in, data out. They import neither `vscode` nor any I/O module; the unit tests load them under plain Node, so a `vscode` import fails `npm run check`. Put new logic here whenever it can be written as a function of a snapshot and a timestamp.
-- **Shell** — [`extension.ts`](src/extension.ts) (activation, commands, settings, timers, the last snapshot), [`quotaClient.ts`](src/quotaClient.ts) (auth and the quota request), [`statusBar.ts`](src/statusBar.ts) (rendering). Shell code is wiring around core functions.
+- **Pure core** — [`quotaParser.ts`](src/quotaParser.ts), [`quotaFormatting.ts`](src/quotaFormatting.ts), [`quotaRefresh.ts`](src/quotaRefresh.ts), [`contextParser.ts`](src/contextParser.ts), [`types.ts`](src/types.ts): data in, data out. They import neither `vscode` nor any I/O module; the unit tests load them under plain Node, so a `vscode` import fails `npm run check`. Put new logic here whenever it can be written as a function of a snapshot and a timestamp.
+- **Shell** — [`extension.ts`](src/extension.ts) (activation, commands, settings, timers, the last snapshot), [`quotaClient.ts`](src/quotaClient.ts) (auth and the quota request), [`contextReader.ts`](src/contextReader.ts) (local chat logs), [`statusBar.ts`](src/statusBar.ts) (rendering). Shell code is wiring around core functions.
 - Upstream JSON field names stop at the parser; everything downstream works with `QuotaSnapshot`.
 
 ## One egress
 
-- The only network call is the authenticated GET in `quotaClient` to `api.github.com/copilot_internal/user`, an undocumented endpoint whose shape may change. Every other feature derives from the last snapshot and the local clock.
+- The only network call is the authenticated GET in `quotaClient` to `api.github.com/copilot_internal/user`, an undocumented endpoint whose shape may change. Every other feature derives from the last snapshot and the local clock, except the opt-in context usage prototype, which reads local chat logs.
 - A failed refresh keeps the last snapshot and marks it stale; no GitHub session clears it and shows sign-in; a failure before any success shows unavailable.
 - The countdown timer re-renders from the snapshot and never fetches; keep it independent of the refresh interval.
 - Snapshots live in memory, so a new session starts empty.
@@ -20,6 +20,7 @@ Shows Copilot premium-request quota and its reset countdown in the VS Code statu
 - **Token.** VS Code's GitHub provider, `user:email` scope. Background lookups stay silent; only the sign-in command prompts. The token stays inside `quotaClient` and is sent only to the quota endpoint.
 - **GitHub responses.** Untrusted until the parser validates them. Render remote strings as literal text: in tooltips, use `MarkdownString.appendText` or escape before `appendMarkdown`.
 - **Workspace.** The extension declares untrusted- and virtual-workspace support, so it reads no workspace files and treats settings as untrusted input. Clamp numeric settings in code; `minimum` in `package.json` only warns in the editor.
+- **Chat logs (prototype).** Read only while `showContextUsage` is on, from VS Code's chat session directory, `~/.copilot/session-state`, `~/.claude/projects`, and `~/.codex/sessions`; the setting is application-scoped so a workspace cannot enable it. The files hold conversation content and use an internal VS Code format: take token counts only, and never log or persist anything from them.
 - **Diagnostics.** Log HTTP status and an error category. Tokens, headers, and response bodies stay out of logs and test fixtures.
 
 ## Boundary changes

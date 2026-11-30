@@ -1,0 +1,123 @@
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const {
+  isClaudeAgentLog,
+  parseAgentSessionCwd,
+  parseAgentSessionLog,
+  parseChatSessionLog,
+  parseClaudeSessionLog,
+  parseCodexSessionCwd,
+  parseCodexSessionLog,
+} = require("../out/contextParser.js");
+const { formatContextUsage, formatTokenCount } = require("../out/quotaFormatting.js");
+
+const log = (...entries) => entries.map((entry) => JSON.stringify(entry)).join("\n") + "\n";
+const initial = (requests = []) => ({ kind: 0, v: { requests } });
+const at = "2026-01-02T03:04:05.000Z";
+
+test("parseChatSessionLog replays updates", () => {
+  const text = log(
+    initial(),
+    { kind: 2, k: ["requests"], v: [{ timestamp: 5_000 }] },
+    { kind: 1, k: ["requests", 0, "promptTokens"], v: 40_000 },
+    { kind: 1, k: ["requests", 0, "promptTokens"], v: 96_000 },
+    { kind: 1, k: ["requests", 0, "result"], v: { metadata: { outputTokens: 4_000 } } },
+  );
+  assert.deepEqual(parseChatSessionLog(text), { usedTokens: 100_000, at: 5_000 });
+});
+
+test("parseChatSessionLog skips a request without tokens and a partial line", () => {
+  const text = log(initial([{ promptTokens: 10 }, {}])) + '{"kind":1,"k":["requ';
+  assert.deepEqual(parseChatSessionLog(text), { usedTokens: 10 });
+});
+
+test("parseChatSessionLog honors truncation and reported usage", () => {
+  const truncated = log(initial([{ promptTokens: 1 }, { promptTokens: 2 }]), { kind: 2, k: ["requests"], i: 1 });
+  assert.deepEqual(parseChatSessionLog(truncated), { usedTokens: 1 });
+
+  const reported = log(initial([{ promptTokens: 1, contextUsage: { currentTokens: 7 } }]));
+  assert.deepEqual(parseChatSessionLog(reported), { usedTokens: 7 });
+});
+
+test("parseChatSessionLog returns null for unusable input", () => {
+  assert.equal(parseChatSessionLog(""), null);
+  assert.equal(parseChatSessionLog("not json"), null);
+  assert.equal(parseChatSessionLog(log(initial())), null);
+});
+
+test("parseChatSessionLog ignores prototype paths", () => {
+  parseChatSessionLog(log(initial(), { kind: 1, k: ["__proto__", "polluted"], v: true }));
+  assert.equal({}.polluted, undefined);
+});
+
+const modelCall = (usage, extra = {}) => ({ type: "session.usage_record", data: { usage }, ...extra });
+
+test("parseAgentSessionLog takes the latest main-agent model call", () => {
+  const main = modelCall({ inputTokens: 21_355, outputTokens: 62, maxPromptTokens: 272_000 }, { timestamp: at });
+  const ignored = [
+    modelCall({ inputTokens: 5, maxPromptTokens: 50 }, { agentId: "sub" }),
+    modelCall({ inputTokens: 5, maxOutputTokens: 4096 }),
+    { type: "session.shutdown", data: { currentTokens: 37_101 } },
+  ];
+  assert.deepEqual(parseAgentSessionLog(log(main, ...ignored)), { usedTokens: 21_417, at: Date.parse(at) });
+  assert.equal(parseAgentSessionLog(log(...ignored)), null);
+  assert.equal(parseAgentSessionLog("not json"), null);
+});
+
+test("parseAgentSessionCwd reads the session start entry", () => {
+  const start = { type: "session.start", data: { context: { cwd: "/work/project" } } };
+  assert.equal(parseAgentSessionCwd(log(start, modelCall({}))), "/work/project");
+  assert.equal(parseAgentSessionCwd(log(modelCall({}))), null);
+  assert.equal(parseAgentSessionCwd(""), null);
+});
+
+const claudeReply = (usage, extra = {}) => ({ type: "assistant", message: { usage }, ...extra });
+
+test("parseClaudeSessionLog counts cached tokens of the latest main-agent call", () => {
+  const usage = {
+    input_tokens: 2,
+    cache_creation_input_tokens: 7_415,
+    cache_read_input_tokens: 12_794,
+    output_tokens: 38,
+  };
+  const text = log(
+    claudeReply(usage, { timestamp: at }),
+    claudeReply({ input_tokens: 9 }, { isSidechain: true }),
+    claudeReply({ input_tokens: 0, output_tokens: 0 }),
+  );
+  assert.deepEqual(parseClaudeSessionLog(text), { usedTokens: 20_249, at: Date.parse(at) });
+});
+
+test("isClaudeAgentLog tells the agent from other Claude clients", () => {
+  assert.equal(isClaudeAgentLog(log({ type: "queue-operation" }, { entrypoint: "sdk-ts" })), true);
+  assert.equal(isClaudeAgentLog(log({ entrypoint: "cli" })), false);
+  assert.equal(isClaudeAgentLog(log({ type: "queue-operation" })), null);
+});
+
+test("context usage formats as a compact token count", () => {
+  assert.equal(formatContextUsage({ usedTokens: 21_417 }), "ctx 21.4k");
+  assert.equal(formatTokenCount(950), "950");
+  assert.equal(formatTokenCount(999_700), "999.7k");
+  assert.equal(formatTokenCount(999_960), "1M");
+  assert.equal(formatTokenCount(1_049_793), "1M");
+});
+
+const codexMeta = (payload) => ({ type: "session_meta", payload: { cwd: "/work/project", ...payload } });
+
+test("parseCodexSessionCwd accepts only the VS Code agent's own sessions", () => {
+  const agent = { originator: "vscode_agent_host", source: "vscode" };
+  assert.equal(parseCodexSessionCwd(log(codexMeta(agent))), "/work/project");
+  assert.equal(parseCodexSessionCwd(log(codexMeta({ originator: "codex_vscode" }))), false);
+  assert.equal(parseCodexSessionCwd(log(codexMeta({ ...agent, source: { subagent: {} } }))), false);
+  assert.equal(parseCodexSessionCwd(""), null);
+});
+
+test("parseCodexSessionLog takes the latest call's total", () => {
+  const tokenCount = (info) => ({ type: "event_msg", timestamp: at, payload: { type: "token_count", info } });
+  const text = log(
+    tokenCount({ last_token_usage: { total_tokens: 100 } }),
+    tokenCount({ last_token_usage: { total_tokens: 31_638 } }),
+    tokenCount(null),
+  );
+  assert.deepEqual(parseCodexSessionLog(text), { usedTokens: 31_638, at: Date.parse(at) });
+});
