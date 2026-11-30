@@ -12,7 +12,6 @@ import {
 } from "./contextParser";
 import { ContextUsage } from "./types";
 
-const MAX_LOG_BYTES = 20 * 1024 * 1024;
 // A session can be written again without a new model call (e.g. on shutdown),
 // so a few recent ones are compared by when their latest call happened.
 const SESSIONS_PER_SOURCE = 3;
@@ -68,7 +67,7 @@ function workspacePaths(): string[] {
 
 function byNewest(logs: (SessionLog | undefined)[]): SessionLog[] {
   return logs
-    .filter((log): log is SessionLog => !!log && log.stat.size <= MAX_LOG_BYTES)
+    .filter((log): log is SessionLog => !!log)
     .sort((a, b) => b.stat.mtime - a.stat.mtime);
 }
 

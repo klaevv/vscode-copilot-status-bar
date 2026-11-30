@@ -74,8 +74,6 @@ differently, and the Claude agent's widget appears to leave out cached tokens.
 - It appears only while the quota is showing.
 - Without a local folder open, such as in an empty or remote window, agent
   sessions are not read.
-- Session logs over 20 MB are ignored, so an older session's figure can appear
-  instead.
 - Codex sessions are searched only in the 30 most recent days that have one.
 - Tool data moved with a custom home directory is not found.
 
