@@ -1,13 +1,13 @@
 import * as vscode from "vscode";
 import { readLatestQuota, signIn } from "./quotaClient";
+import { nextQuotaViewState } from "./quotaRefresh";
 import { createUsageQuickPickItems, StatusBar } from "./statusBar";
-import { DisplayMode, QuotaSnapshot } from "./types";
+import { DisplayMode, QuotaViewState } from "./types";
 
 let timer: NodeJS.Timeout | undefined;
 let countdownTimer: NodeJS.Timeout | undefined;
 let statusBar: StatusBar | undefined;
-let lastSnapshot: QuotaSnapshot | null = null;
-let lastStale = false;
+let quotaViewState: QuotaViewState = { kind: "unavailable" };
 let displayMode: DisplayMode = "Used";
 const output = vscode.window.createOutputChannel("Copilot Status Bar");
 
@@ -28,30 +28,25 @@ async function refresh() {
   if (!statusBar) return;
   try {
     const snapshot = await readLatestQuota();
-    if (snapshot === null) {
-      lastSnapshot = null;
-      lastStale = false;
-      statusBar.update({ kind: "signedOut" });
-      return;
-    }
-    lastSnapshot = snapshot;
-    lastStale = false;
-    statusBar.update({ kind: "ok", snapshot, stale: false, displayMode });
+    quotaViewState = nextQuotaViewState(
+      quotaViewState,
+      snapshot === null ? { kind: "signedOut" } : { kind: "ok", snapshot },
+    );
+    renderQuota();
   } catch (err) {
     output.appendLine(`[${new Date().toLocaleTimeString()}] refresh failed: ${err instanceof Error ? err.message : String(err)}`);
-    if (lastSnapshot) {
-      lastStale = true;
-      statusBar.update({ kind: "ok", snapshot: lastSnapshot, stale: true, displayMode });
-    } else {
-      statusBar.update({ kind: "unavailable" });
-    }
+    quotaViewState = nextQuotaViewState(quotaViewState, { kind: "error" });
+    renderQuota();
   }
+}
+
+function renderQuota() {
+  statusBar?.update(quotaViewState, displayMode);
 }
 
 // Re-renders the countdown from the cached snapshot only; no network call.
 function tickCountdown() {
-  if (!statusBar || !lastSnapshot) return;
-  statusBar.update({ kind: "ok", snapshot: lastSnapshot, stale: lastStale, displayMode });
+  if (quotaViewState.kind === "ok") renderQuota();
 }
 
 function restartTimer() {
@@ -67,13 +62,13 @@ function restartCountdownTimer() {
 }
 
 async function showUsage() {
-  if (!lastSnapshot) {
+  if (quotaViewState.kind !== "ok") {
     await vscode.window.showInformationMessage(
       "No Copilot quota data yet. Sign in to GitHub and refresh to populate usage.",
     );
     return;
   }
-  const picked = await vscode.window.showQuickPick(createUsageQuickPickItems(lastSnapshot, displayMode), {
+  const picked = await vscode.window.showQuickPick(createUsageQuickPickItems(quotaViewState.snapshot, displayMode), {
     title: "Copilot Usage",
     placeHolder: "Premium request quota",
   });

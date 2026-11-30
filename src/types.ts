@@ -13,3 +13,8 @@ export interface QuotaSnapshot {
 }
 
 export type DisplayMode = "Used" | "Remaining";
+
+export type QuotaViewState =
+  | { kind: "signedOut" }
+  | { kind: "unavailable" }
+  | { kind: "ok"; snapshot: QuotaSnapshot; stale: boolean };
