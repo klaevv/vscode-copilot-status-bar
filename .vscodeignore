@@ -1,6 +1,8 @@
 .vscode/**
 .github/**
 .gitignore
+AGENTS.md
+ARCHITECTURE.md
 tsconfig.json
 src/**
 test/**

@@ -68,6 +68,7 @@ export class StatusBar {
 function renderTooltip(snapshot: QuotaSnapshot, stale: boolean, usage: string): vscode.MarkdownString {
   const md = new vscode.MarkdownString(undefined, true);
   md.appendMarkdown("**Copilot premium request quota**\n\n");
+  // TODO(#7): planName is remote text; render it literally.
   md.appendMarkdown(`Plan: ${snapshot.planName}\n\n`);
   if (snapshot.unlimited) {
     md.appendMarkdown("Unlimited entitlement\n\n");
