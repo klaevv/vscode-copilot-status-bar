@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
 import { createContextReader } from "./contextReader";
+import { supportsContextUsage } from "./logFiles";
 import { readLatestQuota, signIn } from "./quotaClient";
 import { nextQuotaViewState } from "./quotaRefresh";
 import { createUsageQuickPickItems, StatusBar } from "./statusBar";
@@ -37,7 +38,7 @@ function restartContextPolling(context: vscode.ExtensionContext) {
   contextTimer = undefined;
   lastContext = null;
   const enabled = vscode.workspace.getConfiguration("copilotStatusBar").get("showContextUsage") === true;
-  if (!enabled) {
+  if (!enabled || !supportsContextUsage()) {
     renderContext();
     return;
   }
@@ -55,7 +56,8 @@ function restartContextPolling(context: vscode.ExtensionContext) {
     reading = false;
     // Drop results that arrive after polling was restarted or disabled.
     if (contextTimer !== timerId) return;
-    if (usage?.usedTokens === lastContext?.usedTokens) return;
+    // A failed or interrupted poll keeps the figure from the last complete one.
+    if (usage === undefined || usage?.usedTokens === lastContext?.usedTokens) return;
     lastContext = usage;
     renderContext();
   }

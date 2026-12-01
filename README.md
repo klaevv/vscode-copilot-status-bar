@@ -80,8 +80,8 @@ differently, and the Claude agent's widget appears to leave out cached tokens.
 
 - It also appears when you are not signed in to GitHub or the quota is
   unavailable, next to `Sign in` or `Copilot —`.
-- Without a local folder open, such as in an empty or remote window, agent
-  sessions are not read.
+- Agent sessions require a local folder open in the current window. VS Code chat
+  sessions for the current window can still be read in an empty or remote window.
 - Codex sessions are searched only in the 30 most recent days that have one.
 - When you go back to an older session, its figure can take up to a minute to
   appear. Only the most recent sessions are checked every 5 seconds.
@@ -89,12 +89,20 @@ differently, and the Claude agent's widget appears to leave out cached tokens.
   that is a symlink, such as a `~/.claude` managed by stow or chezmoi, is
   followed, but a session file or folder inside it that links somewhere else is
   ignored, as is anything that is not a regular file.
-- A session log larger than 512 MB, or one with a single line over 64 MB, is
-  skipped.
+- An agent session started through a symlinked path, such as `~/dev/app` where
+  `~/dev` links to `/Volumes/x/dev`, matches a window opened on that same
+  symlinked path, but not one opened on the real path. The session's folder is
+  compared as case-sensitive text and is never looked up on disk. A session
+  recorded with a different spelling can be skipped on a case-insensitive volume.
+- The reader skips agent logs larger than 512 MiB and VS Code chat logs larger
+  than 32 MiB. In an agent log, a single line longer than 8 MiB, such as a large
+  tool result, is skipped and the rest of the log is still read.
 
-**Support.** Tested on macOS only. This relies on internal log formats that VS Code, Copilot, Claude,
-and Codex can change without notice. See [Privacy and security](#privacy-and-security)
-for what is read.
+**Support.** Context usage is available on macOS 11 and later, and on Linux with
+access to `/proc/self/fd`. Quota and reset countdown remain available on Windows
+and other platforms. Context usage relies on internal log formats that VS Code,
+Copilot, Claude, and Codex can change without notice. See
+[Privacy and security](#privacy-and-security) for what is read.
 
 ## Commands
 
@@ -119,7 +127,8 @@ for what is read.
   an open folder, and Claude session files for open folders under
   `~/.claude/projects` (shared with Claude Code) and Codex session files under
   `~/.codex/sessions` (shared with Codex). Those files contain your conversations; the extension takes token counts from them and
-  does not log, store, or send their contents.
+  does not log, store, or send their contents. Between checks it keeps only token
+  counts in memory, not conversation text.
 
 ## Troubleshooting
 

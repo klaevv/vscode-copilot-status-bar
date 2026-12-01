@@ -1,10 +1,19 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { folderKey, latestUsage, logsToStat, recentLogs } = require("../out/contextSelection.js");
+const { localFolderKey, latestUsage, logsToStat, recentLogs } = require("../out/contextSelection.js");
 
-test("folderKey drops trailing separators and optionally case", () => {
-  assert.equal(folderKey("/Work/App/", false), "/Work/App");
-  assert.equal(folderKey("/Work/App", true), "/work/app");
+test("localFolderKey preserves directory case and normalizes separators and drive letters", () => {
+  assert.equal(localFolderKey("/Work/App/", "linux"), "/Work/App");
+  assert.equal(localFolderKey("/Work/App", "darwin"), "/Work/App");
+  assert.equal(localFolderKey("C:/Work/App/", "win32"), "c:\\Work\\App");
+  assert.equal(localFolderKey("c:/Work/App", "win32"), "c:\\Work\\App");
+});
+
+test("localFolderKey accepts only drive-rooted Windows paths and excludes parent segments", () => {
+  for (const folder of ["//server/share", "\\\\?\\C:\\work", "\\\\.\\C:\\work", "C:work", "\\work", "C:/alias/../work"]) {
+    assert.equal(localFolderKey(folder, "win32"), undefined, folder);
+  }
+  assert.equal(localFolderKey("/alias/../work", "linux"), undefined);
 });
 
 const folders = new Set(["/work/app"]);
@@ -18,11 +27,11 @@ const logs = [
   { file: "mine-new", folder: "/work/app", mtime: 8 },
 ];
 
-test("logsToStat skips other folders and checks older own logs only on full scans", () => {
+test("logsToStat checks excluded and older logs on full scans", () => {
   assert.deepEqual([...logsToStat(logs, folders, false, 1)].sort(), ["mine-new", "new", "unsettled"]);
   assert.deepEqual(
     [...logsToStat(logs, folders, true, 1)].sort(),
-    ["mine-new", "mine-old", "new", "unsettled", "window"],
+    ["elsewhere", "mine-new", "mine-old", "new", "other-client", "unsettled", "window"],
   );
 });
 

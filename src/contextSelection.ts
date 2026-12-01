@@ -17,11 +17,15 @@ export interface KnownLog {
   mtime?: number;
 }
 
-// The form in which folders are compared. Callers resolve symlinks first; macOS
-// and Windows file systems ignore case by default.
-export function folderKey(folder: string, ignoreCase: boolean): string {
-  const resolved = path.resolve(folder);
-  return ignoreCase ? resolved.toLowerCase() : resolved;
+// Session metadata is only compared lexically, with no filesystem lookups.
+export function localFolderKey(folder: string, platform = process.platform): string | undefined {
+  if (folder.includes("\0")) return undefined;
+  if (platform === "win32") {
+    if (!/^[a-z]:[\\/]/i.test(folder) || folder.split(/[\\/]/).includes("..")) return undefined;
+    return folder[0].toLowerCase() + path.win32.resolve(folder).slice(1);
+  }
+  if (!path.posix.isAbsolute(folder) || folder.split("/").includes("..")) return undefined;
+  return path.posix.resolve(folder);
 }
 
 function belongs(log: KnownLog, folders: ReadonlySet<string>): boolean {
@@ -34,23 +38,22 @@ function newestFirst(logs: KnownLog[]): KnownLog[] {
     .sort((a, b) => (b.mtime as number) - (a.mtime as number));
 }
 
-// Logs whose size and time are worth checking this poll. A log known to belong
-// elsewhere is skipped; among this window's logs, only the `hot` most recently
-// written are checked between full scans, so an older session that is resumed
-// is noticed at the next full scan.
+// Full scans also check excluded logs, which may have been replaced. Between
+// full scans, check unclassified logs and the most recent ones for this window.
 export function logsToStat(
   logs: KnownLog[],
   folders: ReadonlySet<string>,
   fullScan: boolean,
   hot: number,
 ): Set<string> {
+  if (fullScan) return new Set(logs.map((log) => log.file));
   const files = new Set<string>();
   const mine: KnownLog[] = [];
   for (const log of logs) {
     if (log.folder === undefined || log.folder === null || log.mtime === undefined) files.add(log.file);
     else if (belongs(log, folders)) mine.push(log);
   }
-  for (const log of fullScan ? mine : newestFirst(mine).slice(0, hot)) files.add(log.file);
+  for (const log of newestFirst(mine).slice(0, hot)) files.add(log.file);
   return files;
 }
 

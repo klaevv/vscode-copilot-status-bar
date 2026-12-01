@@ -10,6 +10,7 @@ const {
   parseCodexSessionLog,
   createChatSessionParser,
   createClaudeSessionParser,
+  keepTokenFields,
 } = require("../out/contextParser.js");
 const { formatContextUsage, formatTokenCount } = require("../out/quotaFormatting.js");
 
@@ -48,6 +49,29 @@ test("parseChatSessionLog ignores a truncation index that is not a usable length
   }
 });
 
+test("replay accepts consecutive array writes and ignores writes that leave gaps", () => {
+  const text = log(
+    initial([{ promptTokens: 1 }]),
+    { kind: 1, k: ["requests", 3], v: { promptTokens: 99 } },
+    { kind: 1, k: ["requests", 1], v: { promptTokens: 2 } },
+  );
+  assert.deepEqual(parseChatSessionLog(text), { usedTokens: 2 });
+});
+
+test("replay ignores length extensions and honors shrink and delete edits", () => {
+  const text = log(
+    initial([{ promptTokens: 1 }, { promptTokens: 2 }]),
+    { kind: 1, k: ["requests", "length"], v: 4 },
+    { kind: 1, k: ["requests", 3], v: { promptTokens: 99 } },
+  );
+  assert.deepEqual(parseChatSessionLog(text), { usedTokens: 2 });
+  assert.deepEqual(parseChatSessionLog(text + log(
+    { kind: 1, k: ["requests", "length"], v: 1 },
+    { kind: 1, k: ["requests", 1], v: { promptTokens: 3 } },
+    { kind: 3, k: ["requests", 1] },
+  )), { usedTokens: 1 });
+});
+
 test("parseChatSessionLog skips zeroed token placeholders", () => {
   const text = log(
     initial([{ promptTokens: 50, timestamp: 1 }, { promptTokens: 0, contextUsage: { currentTokens: 0 }, timestamp: 2 }]),
@@ -65,6 +89,43 @@ test("a chat parser fed piece by piece matches one fed the whole log", () => {
   assert.equal(parser.feed(pieces[0]), null);
   parser.feed(pieces[1]);
   assert.deepEqual(parser.feed(pieces[2]), parseChatSessionLog(pieces.join("")));
+});
+
+test("retained chat state keeps token fields and drops conversation text", () => {
+  const kept = keepTokenFields({
+    sessionId: "s",
+    requests: [{
+      message: { text: "secret prompt" },
+      response: [{ value: "secret reply" }],
+      promptTokens: 10,
+      timestamp: 1,
+      result: { metadata: { promptTokens: 9, outputTokens: 2, toolCallRounds: ["secret"] }, details: "x" },
+      contextUsage: { currentTokens: 12, breakdown: ["secret"] },
+      modelState: { completedAt: 3, value: "secret" },
+    }],
+  });
+  assert.doesNotMatch(JSON.stringify(kept), /secret|sessionId|details/);
+  assert.deepEqual(kept.requests[0], {
+    promptTokens: 10,
+    timestamp: 1,
+    contextUsage: { currentTokens: 12 },
+    result: { metadata: { promptTokens: 9, outputTokens: 2 } },
+    modelState: { completedAt: 3 },
+  });
+});
+
+test("a chat parser still applies edits after dropping text between pieces", () => {
+  const parser = createChatSessionParser();
+  parser.feed(log(initial([{ message: { text: "x".repeat(100_000) }, response: [] }])));
+  // Edits into dropped fields are ignored; edits along kept paths apply.
+  parser.feed(log({ kind: 2, k: ["requests", 0, "response"], v: [{ value: "reply" }] }));
+  parser.feed(log({ kind: 1, k: ["requests", 0, "result"], v: { metadata: { promptTokens: 50 }, details: "d" } }));
+  assert.deepEqual(parser.feed(log({ kind: 1, k: ["requests", 0, "result", "metadata", "outputTokens"], v: 5 })), {
+    usedTokens: 55,
+  });
+  // A whole request replaced, then one of its fields updated.
+  parser.feed(log({ kind: 1, k: ["requests", 0], v: { promptTokens: 1, response: ["r"] } }));
+  assert.deepEqual(parser.feed(log({ kind: 1, k: ["requests", 0, "promptTokens"], v: 70 })), { usedTokens: 70 });
 });
 
 test("a last-entry parser keeps its usage through pieces without one", () => {

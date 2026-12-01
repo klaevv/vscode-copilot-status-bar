@@ -19,6 +19,11 @@ function count(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
 }
 
+function arrayIndex(key: string): number {
+  const index = Number(key);
+  return Number.isSafeInteger(index) && index >= 0 && String(index) === key ? index : Infinity;
+}
+
 // Log entries: 0 = initial state, 1 = set, 2 = append (after truncating to `i`), 3 = delete.
 function applyEntry(state: JsonObject, entry: JsonObject): void {
   const path = entry.k;
@@ -28,10 +33,22 @@ function applyEntry(state: JsonObject, entry: JsonObject): void {
 
   let target: any = state;
   for (const key of keys.slice(0, -1)) {
+    if (Array.isArray(target) && arrayIndex(key) >= target.length) return;
     target = target[key];
     if (typeof target !== "object" || target === null) return;
   }
   const last = keys[keys.length - 1];
+
+  if (Array.isArray(target)) {
+    if (last === "length") {
+      if (entry.kind === 1 && typeof entry.v === "number" && Number.isSafeInteger(entry.v) &&
+          entry.v >= 0 && entry.v < target.length) {
+        target.length = entry.v;
+      }
+      return;
+    }
+    if (arrayIndex(last) > target.length) return;
+  }
 
   if (entry.kind === 1) {
     target[last] = entry.v;
@@ -49,6 +66,40 @@ function applyEntry(state: JsonObject, entry: JsonObject): void {
   } else if (entry.kind === 3) {
     delete target[last];
   }
+}
+
+// Copies `value` keeping only the listed fields; nested objects are kept (even
+// if empty) so later edits along these paths still apply.
+type Shape = { [key: string]: Shape | true };
+
+function project(value: unknown, shape: Shape): unknown {
+  if (!isObject(value)) return value;
+  const kept: JsonObject = {};
+  for (const [key, inner] of Object.entries(shape)) {
+    if (!(key in value)) continue;
+    if (inner === true) kept[key] = value[key];
+    else if (isObject(value[key])) kept[key] = project(value[key], inner);
+  }
+  return kept;
+}
+
+// What `chatUsage` reads from each request. Everything else, including the
+// conversation text, is dropped after each read so it is not held in memory.
+const REQUEST_SHAPE: Shape = {
+  promptTokens: true,
+  lastCallCompletionTokens: true,
+  timestamp: true,
+  contextUsage: { currentTokens: true },
+  result: { metadata: { promptTokens: true, outputTokens: true } },
+  modelState: { completedAt: true },
+};
+
+export function keepTokenFields(state: JsonObject | null): JsonObject | null {
+  if (!state) return null;
+  const requests = state.requests;
+  return Array.isArray(requests)
+    ? { requests: requests.map((request) => project(request, REQUEST_SHAPE)) }
+    : {};
 }
 
 // Applies `log` on top of `state`, which is updated in place.
@@ -115,7 +166,7 @@ export function createChatSessionParser(): UsageParser {
   let state: JsonObject | null = null;
   return {
     feed(lines) {
-      state = replay(lines, state);
+      state = keepTokenFields(replay(lines, state));
       return chatUsage(state);
     },
   };
