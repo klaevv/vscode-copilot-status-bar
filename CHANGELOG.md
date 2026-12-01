@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0
+
+- Experimental, off by default: show how many tokens the latest Copilot, Claude,
+  or Codex chat reply had in context. Turn on
+  `copilotStatusBar.showContextUsage`. This reads local session logs, which
+  contain your conversations; see the README for details. Tested on macOS only.
+
 ## 0.1.0
 
 - Show GitHub Copilot premium-request usage and the reset countdown in the

@@ -77,7 +77,7 @@ differently, and the Claude agent's widget appears to leave out cached tokens.
 - Codex sessions are searched only in the 30 most recent days that have one.
 - Tool data moved with a custom home directory is not found.
 
-**Support.** This relies on internal log formats that VS Code, Copilot, Claude,
+**Support.** Tested on macOS only. This relies on internal log formats that VS Code, Copilot, Claude,
 and Codex can change without notice. See [Privacy and security](#privacy-and-security)
 for what is read.
 
