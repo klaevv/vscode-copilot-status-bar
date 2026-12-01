@@ -94,7 +94,7 @@ function chatUsage(state: JsonObject | null): ContextUsage | null {
       (promptTokens === undefined ? undefined : promptTokens + outputTokens);
     if (!usedTokens) continue; // zeroed placeholders before the reply
 
-    const at = count(child(request, "timestamp"));
+    const at = count(child(child(request, "modelState"), "completedAt")) ?? count(child(request, "timestamp"));
     return { usedTokens, ...(at === undefined ? {} : { at }) };
   }
   return null;

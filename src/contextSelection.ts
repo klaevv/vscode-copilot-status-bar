@@ -54,10 +54,9 @@ export function logsToStat(
   return files;
 }
 
-// The `limit` most recently written logs that belong to this window.
-export function recentLogs(logs: KnownLog[], folders: ReadonlySet<string>, limit: number): string[] {
+// This window's logs ordered by the most recent write.
+export function recentLogs(logs: KnownLog[], folders: ReadonlySet<string>): string[] {
   return newestFirst(logs.filter((log) => belongs(log, folders)))
-    .slice(0, limit)
     .map((log) => log.file);
 }
 

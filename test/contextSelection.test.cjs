@@ -26,8 +26,8 @@ test("logsToStat skips other folders and checks older own logs only on full scan
   );
 });
 
-test("recentLogs picks this window's newest logs", () => {
-  assert.deepEqual(recentLogs(logs, folders, 2), ["mine-new", "mine-old"]);
+test("recentLogs orders this window's logs from newest to oldest", () => {
+  assert.deepEqual(recentLogs(logs, folders), ["mine-new", "mine-old", "window"]);
 });
 
 test("latestUsage prefers the latest call over the latest write", () => {

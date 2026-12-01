@@ -24,6 +24,7 @@ const files = {
   stat: async (file) => {
     stats.push(file);
     const stat = fs.statSync(file);
+    if (!stat.isFile()) throw new Error("Not a regular session file");
     return { mtime: stat.mtimeMs, size: stat.size };
   },
   read: async (file, start, length) => {
@@ -45,7 +46,7 @@ const { createContextReader } = require("../out/contextReader.js");
 const lines = (entries) => entries.map((entry) => JSON.stringify(entry)).join("\n") + "\n";
 
 function setup(t) {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), "ctx-"));
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ctx-")));
   process.env.HOME = process.env.USERPROFILE = home;
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   folders = ["/work/foo-bar"];
@@ -104,14 +105,27 @@ function setup(t) {
 test("a newer chat without usage does not hide the previous reply", async (t) => {
   const { read, chat } = setup(t);
   chat("answered", [{ promptTokens: 111, timestamp: 1000 }], 1000);
-  chat("empty", [], 2000);
+  for (let index = 0; index < 4; index++) chat(`empty-${index}`, [], 2000 + index);
   assert.equal(await read(), 111);
+  reads = [];
+  assert.equal(await read(), 111);
+  assert.deepEqual(reads, [], "unchanged fallback logs are not read again");
+
+  chat("empty-3", [{ promptTokens: 222, timestamp: 3000 }], 3000);
+  assert.equal(await read(), 222);
 });
 
 test("the latest reply wins over the most recently written chat", async (t) => {
   const { read, chat } = setup(t);
   chat("latest", [{ promptTokens: 222, timestamp: 5000 }], 1000);
   chat("touched", [{ promptTokens: 111, timestamp: 1000 }], 2000);
+  assert.equal(await read(), 222);
+});
+
+test("the last chat to finish wins when requests overlap", async (t) => {
+  const { read, chat } = setup(t);
+  chat("slow", [{ promptTokens: 222, timestamp: 1000, modelState: { completedAt: 4000 } }], 4000);
+  chat("fast", [{ promptTokens: 111, timestamp: 2000, modelState: { completedAt: 3000 } }], 3000);
   assert.equal(await read(), 222);
 });
 
@@ -159,6 +173,34 @@ test("an unclassifiable log is not re-read until it changes", async (t) => {
 });
 
 const readsOf = (file) => reads.filter((read) => read.file === file);
+
+test("a session file or parent symlink cannot lead outside the session root", { skip: process.platform === "win32" }, async (t) => {
+  const { home, read, copilot, copilotLog } = setup(t);
+  copilot("mine", "/work/foo-bar", 111, 1);
+  const outside = path.join(home, "outside");
+  fs.mkdirSync(outside);
+  const outsideLog = path.join(outside, "events.jsonl");
+  fs.copyFileSync(copilotLog("mine"), outsideLog);
+  fs.mkdirSync(path.dirname(copilotLog("linked-file")));
+  fs.symlinkSync(outsideLog, copilotLog("linked-file"));
+  fs.symlinkSync(outside, path.dirname(copilotLog("linked-parent")), "dir");
+  fs.mkdirSync(copilotLog("directory"), { recursive: true });
+
+  assert.equal(await read(), 111);
+  assert.deepEqual([...new Set(reads.map(({ file }) => file))], [copilotLog("mine")]);
+});
+
+test("a linked session root is ignored", { skip: process.platform === "win32" }, async (t) => {
+  const { home, read, copilot, copilotLog } = setup(t);
+  copilot("mine", "/work/foo-bar", 111, 1);
+  const root = path.dirname(path.dirname(copilotLog("mine")));
+  const outside = path.join(home, "outside");
+  fs.renameSync(root, outside);
+  fs.symlinkSync(outside, root, "dir");
+
+  assert.equal(await read(), null);
+  assert.deepEqual(reads, []);
+});
 
 test("a growing log is read from where the last poll stopped", async (t) => {
   const { read, copilot, copilotLog, usageRecord } = setup(t);

@@ -1,3 +1,4 @@
+import { constants } from "node:fs";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -45,11 +46,13 @@ const nodeFiles: LogFiles = {
   list: (directory) => fs.readdir(directory),
   stat: async (file) => {
     const stat = await fs.stat(file);
+    if (!stat.isFile()) throw new Error("Not a regular session file");
     return { mtime: stat.mtimeMs, size: stat.size };
   },
   read: async (file, start, length) => {
-    const handle = await fs.open(file, "r");
+    const handle = await fs.open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
     try {
+      if (!(await handle.stat()).isFile()) throw new Error("Not a regular session file");
       const buffer = Buffer.alloc(length);
       const { bytesRead } = await handle.read(buffer, 0, length, start);
       return buffer.subarray(0, bytesRead);
@@ -63,9 +66,13 @@ const nodeFiles: LogFiles = {
 // Thrown to stop a poll as soon as the feature is turned off.
 class Inactive extends Error {}
 
+type ListDirectory = (directory: string) => Promise<string[]>;
+
 interface Source {
+  // Resolve the home or VS Code storage base before checking the session path.
+  root?: { base: string; directory: string };
   // Candidate log files; on a partial scan, a source may list only its newest.
-  list(fullScan: boolean): Promise<string[]>;
+  list(root: string, list: ListDirectory, fullScan: boolean): Promise<string[]>;
   // What a log's first lines say about where it was started; omitted for a
   // source whose logs all belong to this window.
   classify?: (prefix: string) => string | false | null;
@@ -82,9 +89,7 @@ interface Entry extends KnownLog {
 interface Tail {
   version: string;
   usage: ContextUsage | null;
-  parser?: UsageParser;
-  offset: number;
-  edge: Buffer;
+  resume?: { parser: UsageParser; offset: number; edge: Buffer };
 }
 
 // Changes whenever the file is written.
@@ -99,34 +104,39 @@ function workspacePaths(): string[] {
 }
 
 export function createContextReader(context: vscode.ExtensionContext, files: LogFiles = nodeFiles) {
-  const list = async (directory: string) => {
-    try {
-      return await files.list(directory);
-    } catch {
-      return []; // not created yet
-    }
-  };
   const realKey = async (folder: string) =>
     folderKey(await files.realpath(folder).catch(() => folder), IGNORE_CASE);
 
+  async function scopedPath(root: string, file: string): Promise<string> {
+    const resolved = await files.realpath(file);
+    const relative = path.relative(root, resolved);
+    if (path.isAbsolute(relative) || relative === ".." || relative.startsWith(`..${path.sep}`)) {
+      throw new Error("Path outside the session directory");
+    }
+    return resolved;
+  }
+
+  const jsonLogs = async (directory: string, list: ListDirectory) =>
+    (await list(directory)).filter((name) => name.endsWith(".jsonl")).map((name) => path.join(directory, name));
+
   // Chat session logs sit beside this extension's storage directory.
+  const storage = context.storageUri ?? context.globalStorageUri;
+  const storageParent = path.dirname(storage.fsPath);
+  const home = os.homedir();
   const chat: Source = {
-    list: async () => {
-      const storage = context.storageUri ?? context.globalStorageUri;
-      if (storage.scheme !== "file") return [];
-      const directory = path.join(storage.fsPath, "..", context.storageUri ? "chatSessions" : "emptyWindowChatSessions");
-      return (await list(directory)).filter((name) => name.endsWith(".jsonl")).map((name) => path.join(directory, name));
-    },
+    root: storage.scheme === "file" ? {
+      base: path.dirname(storageParent),
+      directory: path.join(path.basename(storageParent), context.storageUri ? "chatSessions" : "emptyWindowChatSessions"),
+    } : undefined,
+    list: jsonLogs,
     createParser: createChatSessionParser,
   };
 
   // Copilot agent sessions live in one directory for all windows, so they are
   // matched to this window by the folder they were started in.
   const copilot: Source = {
-    list: async () => {
-      const directory = path.join(os.homedir(), ".copilot", "session-state");
-      return (await list(directory)).map((name) => path.join(directory, name, "events.jsonl"));
-    },
+    root: { base: home, directory: path.join(".copilot", "session-state") },
+    list: async (root, list) => (await list(root)).map((name) => path.join(root, name, "events.jsonl")),
     classify: parseAgentSessionCwd,
     createParser: createAgentSessionParser,
   };
@@ -134,20 +144,17 @@ export function createContextReader(context: vscode.ExtensionContext, files: Log
   // Claude sessions are grouped into one directory per working directory. Different
   // paths can share a directory name, so each log's own working directory decides.
   const claude: Source = {
-    list: async () => {
+    root: { base: home, directory: path.join(".claude", "projects") },
+    list: async (root, list) => {
       const spellings = new Set<string>();
       for (const folder of workspacePaths()) {
         spellings.add(folder);
         spellings.add(await files.realpath(folder).catch(() => folder));
       }
       const directories = [...spellings].map((folder) =>
-        path.join(os.homedir(), ".claude", "projects", folder.replace(/[^a-zA-Z0-9]/g, "-")),
+        path.join(root, folder.replace(/[^a-zA-Z0-9]/g, "-")),
       );
-      const names = await Promise.all(
-        directories.map(async (directory) =>
-          (await list(directory)).filter((name) => name.endsWith(".jsonl")).map((name) => path.join(directory, name)),
-        ),
-      );
+      const names = await Promise.all(directories.map((directory) => jsonLogs(directory, list)));
       return [...new Set(names.flat())];
     },
     classify: parseClaudeSessionCwd,
@@ -156,26 +163,23 @@ export function createContextReader(context: vscode.ExtensionContext, files: Log
 
   // Codex sessions are filed as sessions/year/month/day for all folders. Sessions
   // are filed by start date, so between full scans only the newest days are listed.
-  const subdirectories = async (directory: string) =>
+  const subdirectories = async (directory: string, list: ListDirectory) =>
     (await list(directory))
       .filter((name) => /^\d+$/.test(name))
       .sort()
       .reverse()
       .map((name) => path.join(directory, name));
   const codex: Source = {
-    list: async (fullScan) => {
+    root: { base: home, directory: path.join(".codex", "sessions") },
+    list: async (root, list, fullScan) => {
       const wanted = fullScan ? CODEX_DAYS : 2;
       const days: string[] = [];
-      for (const year of await subdirectories(path.join(os.homedir(), ".codex", "sessions"))) {
-        for (const month of await subdirectories(year)) {
-          if (days.length < wanted) days.push(...(await subdirectories(month)));
+      for (const year of await subdirectories(root, list)) {
+        for (const month of await subdirectories(year, list)) {
+          if (days.length < wanted) days.push(...(await subdirectories(month, list)));
         }
       }
-      const names = await Promise.all(
-        days.slice(0, wanted).map(async (day) =>
-          (await list(day)).filter((name) => name.endsWith(".jsonl")).map((name) => path.join(day, name)),
-        ),
-      );
+      const names = await Promise.all(days.slice(0, wanted).map((day) => jsonLogs(day, list)));
       return names.flat();
     },
     classify: parseCodexSessionCwd,
@@ -188,19 +192,22 @@ export function createContextReader(context: vscode.ExtensionContext, files: Log
   let lastFolders = "";
 
   // Every read goes through here, so none starts once the feature is off.
-  async function readBytes(file: string, start: number, length: number, guard: () => void): Promise<Buffer> {
+  async function readBytes(root: string, file: string, start: number, length: number, guard: () => void): Promise<Buffer> {
     guard();
-    return files.read(file, start, length);
+    const resolved = await scopedPath(root, file);
+    guard();
+    return files.read(resolved, start, length);
   }
 
   async function classify(
+    root: string,
     file: string,
     entry: Entry,
     classifier: NonNullable<Source["classify"]>,
     guard: () => void,
   ): Promise<LogFolder> {
     for (const limit of PREFIX_BYTES) {
-      const bytes = await readBytes(file, 0, Math.min(limit, entry.size ?? limit), guard);
+      const bytes = await readBytes(root, file, 0, Math.min(limit, entry.size ?? limit), guard);
       const complete = bytes.length < limit ? bytes.length : bytes.lastIndexOf(NEWLINE) + 1;
       const cwd = classifier(bytes.subarray(0, complete).toString("utf8"));
       if (cwd === false) return false;
@@ -213,11 +220,19 @@ export function createContextReader(context: vscode.ExtensionContext, files: Log
   // Brings a log's known file sizes, times, and folders up to date.
   async function refresh(
     { source, entries }: (typeof sources)[number],
+    root: string,
     folders: ReadonlySet<string>,
     fullScan: boolean,
     guard: () => void,
   ): Promise<string[]> {
-    const listed = await source.list(fullScan);
+    const list: ListDirectory = async (directory) => {
+      try {
+        return await files.list(await scopedPath(root, directory));
+      } catch {
+        return [];
+      }
+    };
+    const listed = await source.list(root, list, fullScan);
     if (fullScan) {
       const present = new Set(listed);
       for (const file of entries.keys()) if (!present.has(file)) entries.delete(file);
@@ -231,7 +246,7 @@ export function createContextReader(context: vscode.ExtensionContext, files: Log
       [...toStat].map(async (file) => {
         const entry = entries.get(file) as Entry;
         try {
-          Object.assign(entry, await files.stat(file));
+          Object.assign(entry, await files.stat(await scopedPath(root, file)));
         } catch {
           entries.delete(file); // removed, or a session without a log yet
         }
@@ -246,7 +261,7 @@ export function createContextReader(context: vscode.ExtensionContext, files: Log
         // A log the prefix could not settle is only worth reading again once it has changed.
         if (entry.folder !== undefined && (entry.folder !== null || entry.classifiedAt === version)) continue;
         try {
-          entry.folder = await classify(file, entry, source.classify, guard);
+          entry.folder = await classify(root, file, entry, source.classify, guard);
         } catch (error) {
           if (error instanceof Inactive) throw error;
           entry.folder = null;
@@ -254,42 +269,48 @@ export function createContextReader(context: vscode.ExtensionContext, files: Log
         entry.classifiedAt = version;
       }
     }
-    return recentLogs([...entries.values()], folders, SESSIONS_PER_SOURCE);
+    return recentLogs([...entries.values()], folders);
   }
 
   // Reads only what was appended since the last poll; a log that shrank or whose
   // bytes before the read position changed is read again from the start.
   async function readUsage(
+    root: string,
     file: string,
     stat: { mtime: number; size: number },
     createParser: () => UsageParser,
     guard: () => void,
-  ): Promise<ContextUsage | null> {
+  ): Promise<Tail> {
     const version = versionOf(stat);
     const previous = tails.get(file);
-    if (previous?.version === version) return previous.usage;
+    if (previous?.version === version) return previous;
 
-    let tail: Tail = { version, usage: null, parser: createParser(), offset: 0, edge: Buffer.alloc(0) };
+    let usage: ContextUsage | null = null;
+    let resume: NonNullable<Tail["resume"]> = { parser: createParser(), offset: 0, edge: Buffer.alloc(0) };
     try {
-      if (previous?.parser && stat.size >= previous.offset) {
-        const edgeStart = previous.offset - previous.edge.length;
-        const edge = await readBytes(file, edgeStart, previous.edge.length, guard);
-        if (edge.equals(previous.edge)) tail = { ...previous, version };
+      if (previous?.resume && stat.size >= previous.resume.offset) {
+        const { edge, offset } = previous.resume;
+        const current = await readBytes(root, file, offset - edge.length, edge.length, guard);
+        if (current.equals(edge)) {
+          usage = previous.usage;
+          resume = { ...previous.resume };
+        }
       }
-      const bytes = await readBytes(file, tail.offset, stat.size - tail.offset, guard);
+      const bytes = await readBytes(root, file, resume.offset, stat.size - resume.offset, guard);
       const complete = bytes.lastIndexOf(NEWLINE) + 1;
       if (complete > 0) {
-        tail.usage = (tail.parser as UsageParser).feed(bytes.subarray(0, complete).toString("utf8"));
-        tail.edge = Buffer.concat([tail.edge, bytes.subarray(0, complete)]).subarray(-EDGE_BYTES);
-        tail.offset += complete;
+        usage = resume.parser.feed(bytes.subarray(0, complete).toString("utf8"));
+        const newEdge = bytes.subarray(Math.max(0, complete - EDGE_BYTES), complete);
+        const oldEdge = resume.edge.subarray(Math.max(0, resume.edge.length + newEdge.length - EDGE_BYTES));
+        resume.edge = Buffer.concat([oldEdge, newEdge]);
+        resume.offset += complete;
       }
     } catch (error) {
       if (error instanceof Inactive) throw error;
       // Remembered for this version so a bad log is not read again until it changes.
-      tail = { version, usage: null, offset: 0, edge: Buffer.alloc(0) };
+      return { version, usage: null };
     }
-    tails.set(file, tail);
-    return tail.usage;
+    return { version, usage, resume };
   }
 
   // Reads the latest model call among this window's recent chat and agent
@@ -308,13 +329,24 @@ export function createContextReader(context: vscode.ExtensionContext, files: Log
       const results: { usage: ContextUsage | null; mtime: number }[] = [];
       const nextTails = new Map<string, Tail>();
       for (const state of sources) {
-        for (const file of await refresh(state, folders, fullScan, guard)) {
+        const scope = state.source.root;
+        if (!scope) continue;
+        const base = await files.realpath(scope.base).catch(() => undefined);
+        if (!base) continue;
+        const root = path.join(base, scope.directory);
+        const candidates = await refresh(state, root, folders, fullScan, guard);
+        let withUsage = 0;
+        for (const [index, file] of candidates.entries()) {
           const stat = state.entries.get(file) as { mtime: number; size: number };
-          results.push({ usage: await readUsage(file, stat, state.source.createParser, guard), mtime: stat.mtime });
-          nextTails.set(file, tails.get(file) as Tail);
+          const tail = await readUsage(root, file, stat, state.source.createParser, guard);
+          // Older candidates only need their usage and file version between scans.
+          const { usage, version } = tail;
+          nextTails.set(file, index < SESSIONS_PER_SOURCE ? tail : { version, usage });
+          if (!usage) continue;
+          results.push({ usage, mtime: stat.mtime });
+          if (++withUsage === SESSIONS_PER_SOURCE) break;
         }
       }
-      // Only the logs in use keep their parsed state.
       tails = nextTails;
       return isActive() ? latestUsage(results) : null;
     } catch {
