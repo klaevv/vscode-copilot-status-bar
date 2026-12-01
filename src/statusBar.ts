@@ -1,15 +1,10 @@
 import * as vscode from "vscode";
 import { formatResetDate, formatQuotaUsage, resetText } from "./quotaFormatting";
-import { DisplayMode, QuotaSnapshot } from "./types";
+import { DisplayMode, QuotaSnapshot, QuotaViewState } from "./types";
 
 const STATUS_BAR_PRIORITY = 100;
 const WARNING_THRESHOLD = 75;
 const ERROR_THRESHOLD = 90;
-
-export type QuotaViewState =
-  | { kind: "signedOut" }
-  | { kind: "unavailable" }
-  | { kind: "ok"; snapshot: QuotaSnapshot; stale: boolean; displayMode: DisplayMode };
 
 export class StatusBar {
   private item: vscode.StatusBarItem;
@@ -22,7 +17,7 @@ export class StatusBar {
     this.item.dispose();
   }
 
-  update(state: QuotaViewState) {
+  update(state: QuotaViewState, displayMode: DisplayMode) {
     switch (state.kind) {
       case "signedOut":
         this.item.text = "$(github) Sign in";
@@ -37,7 +32,7 @@ export class StatusBar {
         this.item.backgroundColor = undefined;
         break;
       case "ok":
-        this.renderSnapshot(state.snapshot, state.stale, state.displayMode);
+        this.renderSnapshot(state.snapshot, state.stale, displayMode);
         break;
     }
     this.item.show();
