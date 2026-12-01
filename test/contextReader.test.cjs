@@ -5,37 +5,44 @@ const path = require("node:path");
 const test = require("node:test");
 const Module = require("node:module");
 
-// The reader is shell code, so it runs here against a stand-in for the few
-// VS Code file APIs it uses and a temporary home directory.
+// The reader is shell code, so it runs here against a stand-in for the VS Code
+// workspace, a spy on its file access, and a temporary home directory.
 const uri = (fsPath) => ({ fsPath, scheme: "file", toString: () => fsPath });
 let folders = [];
 let reads = [];
+let stats = [];
 let unreadable = () => false;
 const vscode = {
-  Uri: { file: uri, joinPath: (base, ...parts) => uri(path.join(base.fsPath, ...parts)) },
   workspace: {
     get workspaceFolders() {
       return folders.map((folder) => ({ uri: uri(folder) }));
     },
-    fs: {
-      readFile: async ({ fsPath }) => {
-        reads.push(fsPath);
-        if (unreadable(fsPath)) throw new Error("unreadable");
-        return fs.readFileSync(fsPath);
-      },
-      stat: async ({ fsPath }) => {
-        const stat = fs.statSync(fsPath);
-        return { mtime: stat.mtimeMs, size: stat.size };
-      },
-      readDirectory: async ({ fsPath }) => fs.readdirSync(fsPath).map((name) => [name, 1]),
-    },
   },
+};
+const files = {
+  list: async (directory) => fs.readdirSync(directory),
+  stat: async (file) => {
+    stats.push(file);
+    const stat = fs.statSync(file);
+    return { mtime: stat.mtimeMs, size: stat.size };
+  },
+  read: async (file, start, length) => {
+    reads.push({ file, start, length });
+    if (unreadable(file)) throw new Error("unreadable");
+    const buffer = Buffer.alloc(length);
+    const fd = fs.openSync(file, "r");
+    const bytesRead = fs.readSync(fd, buffer, 0, length, start);
+    fs.closeSync(fd);
+    return buffer.subarray(0, bytesRead);
+  },
+  realpath: async (file) => fs.realpathSync(file),
 };
 const load = Module._load;
 Module._load = function (request, ...rest) {
   return request === "vscode" ? vscode : load.call(this, request, ...rest);
 };
 const { createContextReader } = require("../out/contextReader.js");
+const lines = (entries) => entries.map((entry) => JSON.stringify(entry)).join("\n") + "\n";
 
 function setup(t) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "ctx-"));
@@ -43,30 +50,42 @@ function setup(t) {
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   folders = ["/work/foo-bar"];
   reads = [];
+  stats = [];
   unreadable = () => false;
 
   const storage = path.join(home, "storage");
   const write = (file, entries, mtimeSeconds) => {
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, entries.map((entry) => JSON.stringify(entry)).join("\n") + "\n");
+    fs.writeFileSync(file, lines(entries));
     if (mtimeSeconds) fs.utimesSync(file, mtimeSeconds, mtimeSeconds);
   };
-  const read = createContextReader({
-    storageUri: uri(path.join(storage, "extension")),
-    globalStorageUri: uri(path.join(storage, "global")),
+  const read = createContextReader(
+    { storageUri: uri(path.join(storage, "extension")), globalStorageUri: uri(path.join(storage, "global")) },
+    files,
+  );
+  const copilotLog = (name) => path.join(home, ".copilot", "session-state", name, "events.jsonl");
+  const usageRecord = (used, second) => ({
+    type: "session.usage_record",
+    timestamp: new Date(second * 1000).toISOString(),
+    data: { usage: { inputTokens: used, maxPromptTokens: 1000 } },
   });
 
   return {
+    home,
+    copilotLog,
+    usageRecord,
     read: async (isActive = () => true) => (await read(isActive))?.usedTokens ?? null,
     chat: (name, requests, mtime) =>
       write(path.join(storage, "chatSessions", `${name}.jsonl`), [{ kind: 0, v: { requests } }], mtime),
     copilot: (name, cwd, used, second) =>
-      write(path.join(home, ".copilot", "session-state", name, "events.jsonl"), [
-        { type: "session.start", data: { context: { cwd } } },
+      write(copilotLog(name), [{ type: "session.start", data: { context: { cwd } } }, usageRecord(used, second)]),
+    codex: (day, name, cwd, used, second) =>
+      write(path.join(home, ".codex", "sessions", ...day.split("/"), `${name}.jsonl`), [
+        { type: "session_meta", payload: { originator: "vscode_agent_host", cwd } },
         {
-          type: "session.usage_record",
+          type: "event_msg",
           timestamp: new Date(second * 1000).toISOString(),
-          data: { usage: { inputTokens: used, maxPromptTokens: 1000 } },
+          payload: { type: "token_count", info: { last_token_usage: { total_tokens: used } } },
         },
       ]),
     claude: (name, cwd, used, second, entrypoint = "sdk-ts") =>
@@ -137,4 +156,84 @@ test("an unclassifiable log is not re-read until it changes", async (t) => {
   reads = [];
   await read();
   assert.deepEqual(reads, []);
+});
+
+const readsOf = (file) => reads.filter((read) => read.file === file);
+
+test("a growing log is read from where the last poll stopped", async (t) => {
+  const { read, copilot, copilotLog, usageRecord } = setup(t);
+  copilot("a", "/work/foo-bar", 111, 1);
+  assert.equal(await read(), 111);
+  const before = fs.statSync(copilotLog("a")).size;
+  reads = [];
+  assert.equal(await read(), 111);
+  assert.deepEqual(reads, [], "an unchanged log is not read again");
+
+  fs.appendFileSync(copilotLog("a"), lines([usageRecord(222, 2)]) + '{"type":"session.usage_rec');
+  assert.equal(await read(), 222);
+  const content = readsOf(copilotLog("a")).filter((r) => r.length > 64);
+  assert.deepEqual(content.map((r) => r.start), [before], "only appended bytes are read");
+});
+
+test("a log rewritten in place is read again from the start", async (t) => {
+  const { read, copilot, copilotLog } = setup(t);
+  copilot("a", "/work/foo-bar", 111, 1);
+  assert.equal(await read(), 111);
+  copilot("a", "/work/foo-bar", 9_999_999, 2); // same layout, larger and different bytes
+  fs.appendFileSync(copilotLog("a"), "\n");
+  assert.equal(await read(), 9_999_999);
+});
+
+test("a log that failed to read is not read again until it changes", async (t) => {
+  const { read, copilot, copilotLog } = setup(t);
+  copilot("good", "/work/foo-bar", 111, 1);
+  copilot("bad", "/work/foo-bar", 222, 2);
+  await read(); // classify both
+  unreadable = (file) => file === copilotLog("bad");
+  // Changing the log forces a read that fails.
+  fs.appendFileSync(copilotLog("bad"), "\n");
+  assert.equal(await read(), 111);
+  reads = [];
+  assert.equal(await read(), 111);
+  assert.deepEqual(readsOf(copilotLog("bad")), []);
+});
+
+test("another folder's session is classified from a prefix and then left alone", async (t) => {
+  const { read, copilot, copilotLog, usageRecord } = setup(t);
+  copilot("mine", "/work/foo-bar", 111, 1);
+  copilot("theirs", "/work/other", 222, 2);
+  fs.appendFileSync(copilotLog("theirs"), lines(Array.from({ length: 20_000 }, () => usageRecord(222, 2))));
+  assert.equal(await read(), 111);
+  assert.ok(readsOf(copilotLog("theirs")).every((r) => r.start === 0 && r.length <= 16 * 1024));
+  reads = [];
+  stats = [];
+  assert.equal(await read(), 111);
+  assert.deepEqual(readsOf(copilotLog("theirs")), []);
+  assert.ok(!stats.includes(copilotLog("theirs")), "not stat'ed once known to belong elsewhere");
+});
+
+test("a session started through a symlinked folder matches", async (t) => {
+  const { home, read, copilot } = setup(t);
+  const real = path.join(home, "real");
+  fs.mkdirSync(real);
+  fs.symlinkSync(real, path.join(home, "link"));
+  folders = [path.join(home, "link") + path.sep];
+  copilot("a", fs.realpathSync(real), 111, 1);
+  assert.equal(await read(), 111);
+});
+
+test("folder case is ignored where the file system ignores it", { skip: !["darwin", "win32"].includes(process.platform) }, async (t) => {
+  const { read, copilot } = setup(t);
+  folders = ["/Work/Foo-Bar"];
+  copilot("a", "/work/foo-bar", 111, 1);
+  assert.equal(await read(), 111);
+});
+
+test("Codex sessions are found by day and matched by folder", async (t) => {
+  const { read, codex } = setup(t);
+  codex("2026/11/30", "older", "/work/foo-bar", 111, 1);
+  codex("2026/12/01", "theirs", "/work/other", 333, 3);
+  assert.equal(await read(), 111);
+  codex("2026/12/01", "newer", "/work/foo-bar", 222, 2);
+  assert.equal(await read(), 222);
 });

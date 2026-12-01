@@ -8,6 +8,8 @@ const {
   parseClaudeSessionLog,
   parseCodexSessionCwd,
   parseCodexSessionLog,
+  createChatSessionParser,
+  createClaudeSessionParser,
 } = require("../out/contextParser.js");
 const { formatContextUsage, formatTokenCount } = require("../out/quotaFormatting.js");
 
@@ -37,6 +39,38 @@ test("parseChatSessionLog honors truncation and reported usage", () => {
 
   const reported = log(initial([{ promptTokens: 1, contextUsage: { currentTokens: 7 } }]));
   assert.deepEqual(parseChatSessionLog(reported), { usedTokens: 7 });
+});
+
+test("parseChatSessionLog ignores a truncation index that is not a usable length", () => {
+  const requests = initial([{ promptTokens: 1 }, { promptTokens: 2 }]);
+  for (const i of [1.5, 2 ** 32, -1, 5]) {
+    assert.deepEqual(parseChatSessionLog(log(requests, { kind: 2, k: ["requests"], i })), { usedTokens: 2 }, `i = ${i}`);
+  }
+});
+
+test("parseChatSessionLog skips zeroed token placeholders", () => {
+  const text = log(
+    initial([{ promptTokens: 50, timestamp: 1 }, { promptTokens: 0, contextUsage: { currentTokens: 0 }, timestamp: 2 }]),
+  );
+  assert.deepEqual(parseChatSessionLog(text), { usedTokens: 50, at: 1 });
+});
+
+test("a chat parser fed piece by piece matches one fed the whole log", () => {
+  const pieces = [
+    log(initial()),
+    log({ kind: 2, k: ["requests"], v: [{ timestamp: 5_000 }] }),
+    log({ kind: 1, k: ["requests", 0, "promptTokens"], v: 96_000 }),
+  ];
+  const parser = createChatSessionParser();
+  assert.equal(parser.feed(pieces[0]), null);
+  parser.feed(pieces[1]);
+  assert.deepEqual(parser.feed(pieces[2]), parseChatSessionLog(pieces.join("")));
+});
+
+test("a last-entry parser keeps its usage through pieces without one", () => {
+  const parser = createClaudeSessionParser();
+  parser.feed(log({ type: "assistant", message: { usage: { input_tokens: 7 } } }));
+  assert.deepEqual(parser.feed(log({ type: "user" })), { usedTokens: 7 });
 });
 
 test("parseChatSessionLog returns null for unusable input", () => {

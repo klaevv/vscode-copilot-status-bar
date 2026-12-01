@@ -7,6 +7,12 @@
   `copilotStatusBar.showContextUsage`. This reads local session logs, which
   contain your conversations; see the README for details. Tested on macOS only.
 
+## 1.0.0
+
+- Update the extension description and icon.
+- Extract quota parsing and formatting into testable modules and add unit
+  tests and CI (#1).
+
 ## 0.1.0
 
 - Show GitHub Copilot premium-request usage and the reset countdown in the

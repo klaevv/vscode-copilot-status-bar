@@ -37,8 +37,11 @@ function applyEntry(state: JsonObject, entry: JsonObject): void {
     target[last] = entry.v;
   } else if (entry.kind === 2) {
     const list: unknown[] = Array.isArray(target[last]) ? target[last] : [];
-    const length = count(entry.i);
-    if (length !== undefined) list.length = length;
+    // Truncation only ever shortens; a fractional or huge index is ignored.
+    const length = entry.i;
+    if (Number.isSafeInteger(length) && (length as number) >= 0 && (length as number) < list.length) {
+      list.length = length as number;
+    }
     if (Array.isArray(entry.v)) {
       for (const item of entry.v) list.push(item);
     }
@@ -48,8 +51,8 @@ function applyEntry(state: JsonObject, entry: JsonObject): void {
   }
 }
 
-function replay(log: string): JsonObject | null {
-  let state: JsonObject | null = null;
+// Applies `log` on top of `state`, which is updated in place.
+function replay(log: string, state: JsonObject | null): JsonObject | null {
   for (const line of log.split("\n")) {
     let entry: unknown;
     try {
@@ -61,15 +64,18 @@ function replay(log: string): JsonObject | null {
     if (entry.kind === 0) {
       state = isObject(entry.v) ? entry.v : null;
     } else if (state) {
-      applyEntry(state, entry);
+      try {
+        applyEntry(state, entry);
+      } catch {
+        // one odd entry must not lose the rest of the session
+      }
     }
   }
   return state;
 }
 
 // Returns the usage of the latest request that reported tokens, or null.
-export function parseChatSessionLog(log: string): ContextUsage | null {
-  const state = replay(log);
+function chatUsage(state: JsonObject | null): ContextUsage | null {
   const requests = state?.requests;
   if (!Array.isArray(requests)) return null;
 
@@ -86,12 +92,41 @@ export function parseChatSessionLog(log: string): ContextUsage | null {
     const usedTokens =
       count(child(reported, "currentTokens")) ??
       (promptTokens === undefined ? undefined : promptTokens + outputTokens);
-    if (usedTokens === undefined) continue;
+    if (!usedTokens) continue; // zeroed placeholders before the reply
 
     const at = count(child(request, "timestamp"));
     return { usedTokens, ...(at === undefined ? {} : { at }) };
   }
   return null;
+}
+
+export function parseChatSessionLog(log: string): ContextUsage | null {
+  return chatUsage(replay(log, null));
+}
+
+// Reads a log a piece at a time: each `feed` gets the complete lines appended
+// since the last one and returns the usage of the whole log so far.
+export interface UsageParser {
+  feed(lines: string): ContextUsage | null;
+}
+
+// A chat log is a series of edits, so the replayed state is kept between pieces.
+export function createChatSessionParser(): UsageParser {
+  let state: JsonObject | null = null;
+  return {
+    feed(lines) {
+      state = replay(lines, state);
+      return chatUsage(state);
+    },
+  };
+}
+
+// For logs whose latest usage entry wins, a piece without one keeps the last.
+function lastEntryWins(parse: (log: string) => ContextUsage | null): () => UsageParser {
+  return () => {
+    let usage: ContextUsage | null = null;
+    return { feed: (lines) => (usage = parse(lines) ?? usage) };
+  };
 }
 
 function parseLine(line: string): JsonObject | null {
@@ -198,3 +233,7 @@ export function parseCodexSessionLog(log: string): ContextUsage | null {
   }
   return usage;
 }
+
+export const createAgentSessionParser = lastEntryWins(parseAgentSessionLog);
+export const createClaudeSessionParser = lastEntryWins(parseClaudeSessionLog);
+export const createCodexSessionParser = lastEntryWins(parseCodexSessionLog);

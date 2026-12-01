@@ -80,6 +80,8 @@ differently, and the Claude agent's widget appears to leave out cached tokens.
 - Without a local folder open, such as in an empty or remote window, agent
   sessions are not read.
 - Codex sessions are searched only in the 30 most recent days that have one.
+- When you go back to an older session, its figure can take up to a minute to
+  appear. Only the most recent sessions are checked every 5 seconds.
 - Tool data moved with a custom home directory is not found.
 
 **Support.** Tested on macOS only. This relies on internal log formats that VS Code, Copilot, Claude,

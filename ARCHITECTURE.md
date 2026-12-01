@@ -4,7 +4,7 @@ Shows Copilot premium-request quota and its reset countdown in the VS Code statu
 
 ## Pure core and shell
 
-- **Pure core** — [`quotaParser.ts`](src/quotaParser.ts), [`quotaFormatting.ts`](src/quotaFormatting.ts), [`quotaRefresh.ts`](src/quotaRefresh.ts), [`contextParser.ts`](src/contextParser.ts), [`types.ts`](src/types.ts): data in, data out. They import neither `vscode` nor any I/O module; the unit tests load them under plain Node, so a `vscode` import fails `npm run check`. Put new logic here whenever it can be written as a function of a snapshot and a timestamp.
+- **Pure core** — [`quotaParser.ts`](src/quotaParser.ts), [`quotaFormatting.ts`](src/quotaFormatting.ts), [`quotaRefresh.ts`](src/quotaRefresh.ts), [`contextParser.ts`](src/contextParser.ts), [`contextSelection.ts`](src/contextSelection.ts), [`types.ts`](src/types.ts): data in, data out. They import neither `vscode` nor any I/O module; the unit tests load them under plain Node, so a `vscode` import fails `npm run check`. Put new logic here whenever it can be written as a function of a snapshot and a timestamp.
 - **Shell** — [`extension.ts`](src/extension.ts) (activation, commands, settings, timers, the last snapshot), [`quotaClient.ts`](src/quotaClient.ts) (auth and the quota request), [`contextReader.ts`](src/contextReader.ts) (local chat logs), [`statusBar.ts`](src/statusBar.ts) (rendering). Shell code is wiring around core functions.
 - Upstream JSON field names stop at the parser; everything downstream works with `QuotaSnapshot`.
 
