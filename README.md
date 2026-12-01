@@ -58,7 +58,9 @@ from a smaller chat. It does not reach zero, because instructions and tool
 definitions are part of every call.
 
 **Which reply is shown.** The latest model call among this window's chats,
-whichever chat you are looking at. The extension checks every 5 seconds, so the
+whichever chat you are looking at. For each kind of chat, the extension checks
+the most recently written sessions until it finds three that report usage, and
+shows the reply whose call finished last. The extension checks every 5 seconds, so the
 figure changes after a reply is logged, not when you switch chats. A new chat
 keeps showing the previous figure until its first reply, however old it is.
 
@@ -69,20 +71,26 @@ keeps showing the previous figure until its first reply, however old it is.
 | Copilot agent | input and output | started in a folder open in the window, including by Copilot CLI |
 | Claude agent | input, including cached input, and output | VS Code's agent, for a folder open in the window |
 | Codex agent | the call's total | VS Code's agent, for a folder open in the window |
-| Other VS Code chat | prompt and output | the window's most recently written session |
+| Other VS Code chat | prompt and output | the window's sessions; the reply whose call finished last |
 
 The figure can differ from the context widget in the chat view. Widgets round
 differently, and the Claude agent's widget appears to leave out cached tokens.
 
 **When `ctx` is missing or looks wrong**
 
-- It appears only while the quota is showing.
+- It also appears when you are not signed in to GitHub or the quota is
+  unavailable, next to `Sign in` or `Copilot —`.
 - Without a local folder open, such as in an empty or remote window, agent
   sessions are not read.
 - Codex sessions are searched only in the 30 most recent days that have one.
 - When you go back to an older session, its figure can take up to a minute to
   appear. Only the most recent sessions are checked every 5 seconds.
-- Tool data moved with a custom home directory is not found.
+- Tool data moved with a custom home directory is not found. A tool directory
+  that is a symlink, such as a `~/.claude` managed by stow or chezmoi, is
+  followed, but a session file or folder inside it that links somewhere else is
+  ignored, as is anything that is not a regular file.
+- A session log larger than 512 MB, or one with a single line over 64 MB, is
+  skipped.
 
 **Support.** Tested on macOS only. This relies on internal log formats that VS Code, Copilot, Claude,
 and Codex can change without notice. See [Privacy and security](#privacy-and-security)

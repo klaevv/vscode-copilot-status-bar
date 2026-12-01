@@ -12,6 +12,7 @@ let folders = [];
 let reads = [];
 let stats = [];
 let unreadable = () => false;
+let sizeOf = (file, size) => size;
 const vscode = {
   workspace: {
     get workspaceFolders() {
@@ -25,7 +26,7 @@ const files = {
     stats.push(file);
     const stat = fs.statSync(file);
     if (!stat.isFile()) throw new Error("Not a regular session file");
-    return { mtime: stat.mtimeMs, size: stat.size };
+    return { mtime: stat.mtimeMs, size: sizeOf(file, stat.size) };
   },
   read: async (file, start, length) => {
     reads.push({ file, start, length });
@@ -36,7 +37,10 @@ const files = {
     fs.closeSync(fd);
     return buffer.subarray(0, bytesRead);
   },
-  realpath: async (file) => fs.realpathSync(file),
+  realpath: async (file) => {
+    stats.push(file); // resolving a log is the first step of every stat and read
+    return fs.realpathSync(file);
+  },
 };
 const load = Module._load;
 Module._load = function (request, ...rest) {
@@ -53,6 +57,7 @@ function setup(t) {
   reads = [];
   stats = [];
   unreadable = () => false;
+  sizeOf = (file, size) => size;
 
   const storage = path.join(home, "storage");
   const write = (file, entries, mtimeSeconds) => {
@@ -190,16 +195,19 @@ test("a session file or parent symlink cannot lead outside the session root", { 
   assert.deepEqual([...new Set(reads.map(({ file }) => file))], [copilotLog("mine")]);
 });
 
-test("a linked session root is ignored", { skip: process.platform === "win32" }, async (t) => {
-  const { home, read, copilot, copilotLog } = setup(t);
+test("a linked session root or tool directory is followed", { skip: process.platform === "win32" }, async (t) => {
+  const { home, read, copilot, copilotLog, claude } = setup(t);
   copilot("mine", "/work/foo-bar", 111, 1);
   const root = path.dirname(path.dirname(copilotLog("mine")));
-  const outside = path.join(home, "outside");
-  fs.renameSync(root, outside);
-  fs.symlinkSync(outside, root, "dir");
+  fs.renameSync(root, path.join(home, "outside"));
+  fs.symlinkSync(path.join(home, "outside"), root, "dir");
+  assert.equal(await read(), 111);
 
-  assert.equal(await read(), null);
-  assert.deepEqual(reads, []);
+  // A dotfile manager links the whole tool directory, e.g. ~/.claude.
+  claude("mine", "/work/foo-bar", 222, 2);
+  fs.renameSync(path.join(home, ".claude"), path.join(home, "dotfiles-claude"));
+  fs.symlinkSync(path.join(home, "dotfiles-claude"), path.join(home, ".claude"), "dir");
+  assert.equal(await read(), 222);
 });
 
 test("a growing log is read from where the last poll stopped", async (t) => {
@@ -277,5 +285,50 @@ test("Codex sessions are found by day and matched by folder", async (t) => {
   codex("2026/12/01", "theirs", "/work/other", 333, 3);
   assert.equal(await read(), 111);
   codex("2026/12/01", "newer", "/work/foo-bar", 222, 2);
+  assert.equal(await read(), 222);
+});
+
+test("a large log is read in bounded chunks", async (t) => {
+  const { read, copilot, copilotLog, usageRecord } = setup(t);
+  copilot("a", "/work/foo-bar", 111, 1);
+  // About 6 MB of records, then one line longer than a chunk, then the latest usage.
+  const filler = lines(Array.from({ length: 60_000 }, () => usageRecord(111, 1)));
+  const longLine = JSON.stringify({ type: "tool.output", data: "x".repeat(5 * 1024 * 1024) }) + "\n";
+  fs.appendFileSync(copilotLog("a"), filler + longLine + lines([usageRecord(222, 2)]));
+  assert.ok(fs.statSync(copilotLog("a")).size > 10 * 1024 * 1024);
+  assert.equal(await read(), 222);
+  const largest = Math.max(...readsOf(copilotLog("a")).map((r) => r.length));
+  assert.ok(largest <= 8 * 1024 * 1024, `read ${largest} bytes at once`);
+});
+
+test("a log over the size limit is skipped", async (t) => {
+  const { read, copilot, copilotLog } = setup(t);
+  copilot("small", "/work/foo-bar", 111, 1);
+  copilot("huge", "/work/foo-bar", 222, 2);
+  await read(); // classify both
+  sizeOf = (file, size) => (file === copilotLog("huge") ? 600 * 1024 * 1024 : size);
+  fs.appendFileSync(copilotLog("huge"), "\n");
+  reads = [];
+  assert.equal(await read(), 111);
+  assert.deepEqual(readsOf(copilotLog("huge")), []);
+});
+
+test("a session without a log is not stat'ed every poll", async (t) => {
+  const { home, read, copilot, copilotLog } = setup(t);
+  copilot("mine", "/work/foo-bar", 111, 1);
+  fs.mkdirSync(path.dirname(copilotLog("empty")), { recursive: true });
+  const attempts = [];
+  for (let poll = 0; poll < 12; poll++) {
+    stats = [];
+    assert.equal(await read(), 111);
+    attempts.push(stats.includes(copilotLog("empty")) ? 1 : 0);
+  }
+  // Retried after 1, 2, 4, and 8 polls.
+  assert.deepEqual(attempts, [1, 1, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0]);
+
+  // A log written soon after is still found.
+  stats = [];
+  copilot("empty", "/work/foo-bar", 222, 2);
+  for (let poll = 0; poll < 12 && (await read()) !== 222; poll++);
   assert.equal(await read(), 222);
 });

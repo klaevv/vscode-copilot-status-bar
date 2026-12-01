@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Context tokens: show the figure when not signed in to GitHub or when the quota
+  is unavailable, follow a symlinked `~/.claude`, `~/.copilot`, or `~/.codex`,
+  read large session logs in bounded chunks, and stop re-checking sessions that
+  have no log every 5 seconds.
+
 ## 1.1.0
 
 - Experimental, off by default: show how many tokens the latest Copilot, Claude,

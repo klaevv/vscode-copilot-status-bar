@@ -20,14 +20,14 @@ export class StatusBar {
   update(state: QuotaViewState, displayMode: DisplayMode, context: ContextUsage | null) {
     switch (state.kind) {
       case "signedOut":
-        this.item.text = "$(github) Sign in";
-        this.item.tooltip = "Sign in to GitHub to show Copilot premium request quota.";
+        this.item.text = `$(github) Sign in${contextSegment(context)}`;
+        this.item.tooltip = `Sign in to GitHub to show Copilot premium request quota.${contextLine(context)}`;
         this.item.command = "copilotStatusBar.signIn";
         this.item.backgroundColor = undefined;
         break;
       case "unavailable":
-        this.item.text = "$(github) Copilot —";
-        this.item.tooltip = "Copilot quota unavailable. Run 'Copilot Status Bar: Show Log' for details, or click to retry.";
+        this.item.text = `$(github) Copilot —${contextSegment(context)}`;
+        this.item.tooltip = `Copilot quota unavailable. Run 'Copilot Status Bar: Show Log' for details, or click to retry.${contextLine(context)}`;
         this.item.command = "copilotStatusBar.refresh";
         this.item.backgroundColor = undefined;
         break;
@@ -46,8 +46,7 @@ export class StatusBar {
   ) {
     const label = formatQuotaUsage(snapshot, displayMode);
     const staleSuffix = stale ? " (stale)" : "";
-    const contextSegment = context ? ` · ${formatContextUsage(context)}` : "";
-    this.item.text = `$(github) Premium ${label}${staleSuffix}${contextSegment} · resets ${resetText(snapshot.resetDate, snapshot.resetDateHasTime)}`;
+    this.item.text = `$(github) Premium ${label}${staleSuffix}${contextSegment(context)} · resets ${resetText(snapshot.resetDate, snapshot.resetDateHasTime)}`;
     this.item.tooltip = renderTooltip(snapshot, stale, label, context);
     this.item.command = "copilotStatusBar.showUsage";
 
@@ -64,6 +63,15 @@ export class StatusBar {
       this.item.backgroundColor = undefined;
     }
   }
+}
+
+// The context figure does not depend on GitHub, so every state shows it.
+function contextSegment(context: ContextUsage | null): string {
+  return context ? ` · ${formatContextUsage(context)}` : "";
+}
+
+function contextLine(context: ContextUsage | null): string {
+  return context ? `\n\nLatest chat context: ${context.usedTokens.toLocaleString()} tokens` : "";
 }
 
 function renderTooltip(
@@ -87,9 +95,7 @@ function renderTooltip(
   md.appendMarkdown(
     snapshot.resetDate ? `Resets: ${formatResetDate(snapshot.resetDate, snapshot.resetDateHasTime)}\n\n` : "Reset date unknown\n\n",
   );
-  if (context) {
-    md.appendMarkdown(`Latest chat context: ${context.usedTokens.toLocaleString()} tokens\n\n`);
-  }
+  if (context) md.appendMarkdown(`${contextLine(context).trim()}\n\n`);
   if (stale) {
     md.appendMarkdown("_Last refresh failed — showing most recently known values._\n\n");
   }

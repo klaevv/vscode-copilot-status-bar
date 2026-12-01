@@ -29,6 +29,12 @@ const CODEX_DAYS = 30;
 // Classification needs the first lines only; a longer prefix is tried once if
 // the short one does not settle it.
 const PREFIX_BYTES = [16 * 1024, 1024 * 1024];
+// A log is read in pieces of this size, so a large one is never held whole.
+const READ_CHUNK_BYTES = 4 * 1024 * 1024;
+// A single line longer than this makes the log unreadable.
+const MAX_LINE_BYTES = 64 * 1024 * 1024;
+// A log larger than this is not read at all.
+const MAX_LOG_BYTES = 512 * 1024 * 1024;
 // Bytes kept from before the read position to notice a log rewritten in place.
 const EDGE_BYTES = 64;
 const NEWLINE = 0x0a;
@@ -69,8 +75,9 @@ class Inactive extends Error {}
 type ListDirectory = (directory: string) => Promise<string[]>;
 
 interface Source {
-  // Resolve the home or VS Code storage base before checking the session path.
-  root?: { base: string; directory: string };
+  // The session directory. It is resolved through symlinks once per poll, and no
+  // log may resolve outside it.
+  root?: string;
   // Candidate log files; on a partial scan, a source may list only its newest.
   list(root: string, list: ListDirectory, fullScan: boolean): Promise<string[]>;
   // What a log's first lines say about where it was started; omitted for a
@@ -81,6 +88,9 @@ interface Source {
 
 interface Entry extends KnownLog {
   size?: number;
+  // Consecutive failed stats, and the poll before which the log is not stat'ed again.
+  failures?: number;
+  retryAt?: number;
   // The file version the classification was made from.
   classifiedAt?: string;
 }
@@ -124,10 +134,9 @@ export function createContextReader(context: vscode.ExtensionContext, files: Log
   const storageParent = path.dirname(storage.fsPath);
   const home = os.homedir();
   const chat: Source = {
-    root: storage.scheme === "file" ? {
-      base: path.dirname(storageParent),
-      directory: path.join(path.basename(storageParent), context.storageUri ? "chatSessions" : "emptyWindowChatSessions"),
-    } : undefined,
+    root: storage.scheme === "file"
+      ? path.join(storageParent, context.storageUri ? "chatSessions" : "emptyWindowChatSessions")
+      : undefined,
     list: jsonLogs,
     createParser: createChatSessionParser,
   };
@@ -135,7 +144,7 @@ export function createContextReader(context: vscode.ExtensionContext, files: Log
   // Copilot agent sessions live in one directory for all windows, so they are
   // matched to this window by the folder they were started in.
   const copilot: Source = {
-    root: { base: home, directory: path.join(".copilot", "session-state") },
+    root: path.join(home, ".copilot", "session-state"),
     list: async (root, list) => (await list(root)).map((name) => path.join(root, name, "events.jsonl")),
     classify: parseAgentSessionCwd,
     createParser: createAgentSessionParser,
@@ -144,7 +153,7 @@ export function createContextReader(context: vscode.ExtensionContext, files: Log
   // Claude sessions are grouped into one directory per working directory. Different
   // paths can share a directory name, so each log's own working directory decides.
   const claude: Source = {
-    root: { base: home, directory: path.join(".claude", "projects") },
+    root: path.join(home, ".claude", "projects"),
     list: async (root, list) => {
       const spellings = new Set<string>();
       for (const folder of workspacePaths()) {
@@ -170,7 +179,7 @@ export function createContextReader(context: vscode.ExtensionContext, files: Log
       .reverse()
       .map((name) => path.join(directory, name));
   const codex: Source = {
-    root: { base: home, directory: path.join(".codex", "sessions") },
+    root: path.join(home, ".codex", "sessions"),
     list: async (root, list, fullScan) => {
       const wanted = fullScan ? CODEX_DAYS : 2;
       const days: string[] = [];
@@ -223,6 +232,7 @@ export function createContextReader(context: vscode.ExtensionContext, files: Log
     root: string,
     folders: ReadonlySet<string>,
     fullScan: boolean,
+    poll: number,
     guard: () => void,
   ): Promise<string[]> {
     const list: ListDirectory = async (directory) => {
@@ -241,14 +251,27 @@ export function createContextReader(context: vscode.ExtensionContext, files: Log
       if (!entries.has(file)) entries.set(file, { file, folder: source.classify ? undefined : true });
     }
 
-    const toStat = logsToStat([...entries.values()], folders, fullScan, HOT_LOGS);
+    // A log that could not be stat'ed is skipped for a while, so the same
+    // failure is not repeated every poll.
+    const due = [...entries.values()].filter((entry) => (entry.retryAt ?? 0) <= poll);
+    const toStat = logsToStat(due, folders, fullScan, HOT_LOGS);
     await Promise.all(
       [...toStat].map(async (file) => {
         const entry = entries.get(file) as Entry;
         try {
           Object.assign(entry, await files.stat(await scopedPath(root, file)));
+          delete entry.failures;
+          delete entry.retryAt;
         } catch {
-          entries.delete(file); // removed, or a session without a log yet
+          // Removed, a session without a log yet, or not an allowed file. The
+          // wait doubles with each failure, up to the interval between full scans.
+          const failures = (entry.failures ?? 0) + 1;
+          entries.set(file, {
+            file,
+            folder: source.classify ? undefined : true,
+            failures,
+            retryAt: poll + Math.min(2 ** (failures - 1), FULL_SCAN_POLLS),
+          });
         }
       }),
     );
@@ -273,7 +296,8 @@ export function createContextReader(context: vscode.ExtensionContext, files: Log
   }
 
   // Reads only what was appended since the last poll; a log that shrank or whose
-  // bytes before the read position changed is read again from the start.
+  // bytes before the read position changed is read again from the start. Bytes are
+  // read and parsed a chunk at a time, cut at line ends.
   async function readUsage(
     root: string,
     file: string,
@@ -288,6 +312,7 @@ export function createContextReader(context: vscode.ExtensionContext, files: Log
     let usage: ContextUsage | null = null;
     let resume: NonNullable<Tail["resume"]> = { parser: createParser(), offset: 0, edge: Buffer.alloc(0) };
     try {
+      if (stat.size > MAX_LOG_BYTES) throw new Error("Session log too large");
       if (previous?.resume && stat.size >= previous.resume.offset) {
         const { edge, offset } = previous.resume;
         const current = await readBytes(root, file, offset - edge.length, edge.length, guard);
@@ -296,14 +321,25 @@ export function createContextReader(context: vscode.ExtensionContext, files: Log
           resume = { ...previous.resume };
         }
       }
-      const bytes = await readBytes(root, file, resume.offset, stat.size - resume.offset, guard);
-      const complete = bytes.lastIndexOf(NEWLINE) + 1;
-      if (complete > 0) {
+      let limit = READ_CHUNK_BYTES;
+      while (resume.offset < stat.size) {
+        const wanted = Math.min(limit, stat.size - resume.offset);
+        const bytes = await readBytes(root, file, resume.offset, wanted, guard);
+        const complete = bytes.lastIndexOf(NEWLINE) + 1;
+        if (complete === 0) {
+          // The rest is a line still being written, or one longer than the chunk.
+          if (bytes.length < wanted || wanted === stat.size - resume.offset) break;
+          if (limit >= MAX_LINE_BYTES) throw new Error("Session log line too long");
+          limit = Math.min(2 * limit, MAX_LINE_BYTES);
+          continue;
+        }
+        limit = READ_CHUNK_BYTES;
         usage = resume.parser.feed(bytes.subarray(0, complete).toString("utf8"));
         const newEdge = bytes.subarray(Math.max(0, complete - EDGE_BYTES), complete);
         const oldEdge = resume.edge.subarray(Math.max(0, resume.edge.length + newEdge.length - EDGE_BYTES));
         resume.edge = Buffer.concat([oldEdge, newEdge]);
         resume.offset += complete;
+        if (bytes.length < wanted) break; // the log shrank since it was stat'ed
       }
     } catch (error) {
       if (error instanceof Inactive) throw error;
@@ -323,18 +359,19 @@ export function createContextReader(context: vscode.ExtensionContext, files: Log
     try {
       const folders = new Set(await Promise.all(workspacePaths().map(realKey)));
       const folderList = [...folders].sort().join("\n");
-      const fullScan = polls++ % FULL_SCAN_POLLS === 0 || folderList !== lastFolders;
+      const poll = polls++;
+      const fullScan = poll % FULL_SCAN_POLLS === 0 || folderList !== lastFolders;
       lastFolders = folderList;
 
       const results: { usage: ContextUsage | null; mtime: number }[] = [];
       const nextTails = new Map<string, Tail>();
       for (const state of sources) {
-        const scope = state.source.root;
-        if (!scope) continue;
-        const base = await files.realpath(scope.base).catch(() => undefined);
-        if (!base) continue;
-        const root = path.join(base, scope.directory);
-        const candidates = await refresh(state, root, folders, fullScan, guard);
+        if (!state.source.root) continue;
+        // A session directory reached through a symlink (e.g. a dotfile manager's
+        // ~/.claude) is followed; symlinks below it still may not lead outside.
+        const root = await files.realpath(state.source.root).catch(() => undefined);
+        if (!root) continue;
+        const candidates = await refresh(state, root, folders, fullScan, poll, guard);
         let withUsage = 0;
         for (const [index, file] of candidates.entries()) {
           const stat = state.entries.get(file) as { mtime: number; size: number };

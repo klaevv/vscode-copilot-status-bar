@@ -12,6 +12,9 @@ let quotaViewState: QuotaViewState = { kind: "unavailable" };
 let displayMode: DisplayMode = "Used";
 let contextTimer: NodeJS.Timeout | undefined;
 let lastContext: ContextUsage | null = null;
+// Whether the status bar has been drawn; before the first quota refresh finishes
+// it stays hidden rather than flash "unavailable".
+let rendered = false;
 const CONTEXT_POLL_MS = 5000;
 const output = vscode.window.createOutputChannel("Copilot Status Bar");
 
@@ -35,7 +38,7 @@ function restartContextPolling(context: vscode.ExtensionContext) {
   lastContext = null;
   const enabled = vscode.workspace.getConfiguration("copilotStatusBar").get("showContextUsage") === true;
   if (!enabled) {
-    tickCountdown();
+    renderContext();
     return;
   }
 
@@ -54,7 +57,7 @@ function restartContextPolling(context: vscode.ExtensionContext) {
     if (contextTimer !== timerId) return;
     if (usage?.usedTokens === lastContext?.usedTokens) return;
     lastContext = usage;
-    tickCountdown();
+    renderContext();
   }
 }
 
@@ -75,7 +78,14 @@ async function refresh() {
 }
 
 function renderQuota() {
-  statusBar?.update(quotaViewState, displayMode, lastContext);
+  if (!statusBar) return;
+  statusBar.update(quotaViewState, displayMode, lastContext);
+  rendered = true;
+}
+
+// Context usage is shown in every quota state, not only once quota has loaded.
+function renderContext() {
+  if (rendered) renderQuota();
 }
 
 // Re-renders the countdown from the cached snapshot only; no network call.
@@ -155,6 +165,7 @@ async function setRefreshInterval() {
 
 export function activate(context: vscode.ExtensionContext) {
   displayMode = readDisplayMode();
+  rendered = false;
   statusBar = new StatusBar();
   context.subscriptions.push(statusBar, output);
 
