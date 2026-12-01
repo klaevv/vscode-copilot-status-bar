@@ -52,6 +52,11 @@ context to the status bar:
 Hover for the exact count. There is no percentage, because the logs do not
 reliably record the model's limit.
 
+It is the current context size, not a running total. It grows as a conversation
+gets longer, and falls after a clear or compaction, or when a newer reply comes
+from a smaller chat. It does not reach zero, because instructions and tool
+definitions are part of every call.
+
 **Which reply is shown.** The latest model call among this window's chats,
 whichever chat you are looking at. The extension checks every 5 seconds, so the
 figure changes after a reply is logged, not when you switch chats. A new chat
@@ -61,7 +66,7 @@ keeps showing the previous figure until its first reply, however old it is.
 
 | Chat | Tokens counted | Which sessions |
 | --- | --- | --- |
-| Copilot agent | input and output | started in a folder open in the window |
+| Copilot agent | input and output | started in a folder open in the window, including by Copilot CLI |
 | Claude agent | input, including cached input, and output | VS Code's agent, for a folder open in the window |
 | Codex agent | the call's total | VS Code's agent, for a folder open in the window |
 | Other VS Code chat | prompt and output | the window's most recently written session |

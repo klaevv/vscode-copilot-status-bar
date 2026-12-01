@@ -140,11 +140,14 @@ export function parseAgentSessionLog(log: string): ContextUsage | null {
 // the Claude Code extension share the directory under other entrypoints.
 const CLAUDE_AGENT_ENTRYPOINT = "sdk-ts";
 
-// Whether a Claude session log belongs to the agent, or null if not yet known.
-export function isClaudeAgentLog(log: string): boolean | null {
+// The working directory of a Claude agent session; false for other Claude
+// clients, or null if the log cannot be classified yet.
+export function parseClaudeSessionCwd(log: string): string | false | null {
   for (const line of log.split("\n")) {
-    const entrypoint = parseLine(line)?.entrypoint;
-    if (typeof entrypoint === "string") return entrypoint === CLAUDE_AGENT_ENTRYPOINT;
+    const entry = parseLine(line);
+    if (typeof entry?.entrypoint !== "string") continue;
+    if (entry.entrypoint !== CLAUDE_AGENT_ENTRYPOINT) return false;
+    if (typeof entry.cwd === "string" && entry.cwd) return entry.cwd;
   }
   return null;
 }

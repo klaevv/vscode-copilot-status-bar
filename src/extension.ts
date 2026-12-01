@@ -48,7 +48,7 @@ function restartContextPolling(context: vscode.ExtensionContext) {
   async function poll() {
     if (reading) return;
     reading = true;
-    const usage = await readContextUsage();
+    const usage = await readContextUsage(() => contextTimer === timerId);
     reading = false;
     // Drop results that arrive after polling was restarted or disabled.
     if (contextTimer !== timerId) return;

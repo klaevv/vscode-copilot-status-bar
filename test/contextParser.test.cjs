@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const {
-  isClaudeAgentLog,
+  parseClaudeSessionCwd,
   parseAgentSessionCwd,
   parseAgentSessionLog,
   parseChatSessionLog,
@@ -88,10 +88,11 @@ test("parseClaudeSessionLog counts cached tokens of the latest main-agent call",
   assert.deepEqual(parseClaudeSessionLog(text), { usedTokens: 20_249, at: Date.parse(at) });
 });
 
-test("isClaudeAgentLog tells the agent from other Claude clients", () => {
-  assert.equal(isClaudeAgentLog(log({ type: "queue-operation" }, { entrypoint: "sdk-ts" })), true);
-  assert.equal(isClaudeAgentLog(log({ entrypoint: "cli" })), false);
-  assert.equal(isClaudeAgentLog(log({ type: "queue-operation" })), null);
+test("parseClaudeSessionCwd tells the agent from other Claude clients", () => {
+  const agent = { entrypoint: "sdk-ts", cwd: "/work/project" };
+  assert.equal(parseClaudeSessionCwd(log({ type: "queue-operation" }, agent)), "/work/project");
+  assert.equal(parseClaudeSessionCwd(log({ entrypoint: "cli", cwd: "/work/project" })), false);
+  assert.equal(parseClaudeSessionCwd(log({ type: "queue-operation" })), null);
 });
 
 test("context usage formats as a compact token count", () => {
