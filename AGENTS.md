@@ -2,7 +2,7 @@
 
 - Read [ARCHITECTURE.md](ARCHITECTURE.md) before changing extension behavior. Use its module boundaries and code guidelines to decide where changes and tests belong.
 - Run `npm run check` after changes. Report which checks passed and anything you could not verify.
-- Agents: before reporting a PR ready to merge, run the review loop in [.claude/skills/adversarial-review/SKILL.md](.claude/skills/adversarial-review/SKILL.md).
+- Review: before reporting a PR ready to merge, run the review loop in [.claude/skills/adversarial-review/SKILL.md](.claude/skills/adversarial-review/SKILL.md).
 - Pushing: after a push to a branch with an open PR, update the PR's Verification section to match, then `gh pr checks --watch` and report the result.
 - Agents: commit, push feature branches, open and edit PRs, and file issues. Merging, publishing, and changing repository settings, secrets, workflows, or releases belong to the maintainer; hand those over when they come up.
 - In Claude Code, [.claude/hooks/guard-commands.cjs](.claude/hooks/guard-commands.cjs) catches those by accident. It is a seatbelt, not a boundary. GitHub rulesets and a protected release environment will enforce them (#11).

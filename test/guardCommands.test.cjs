@@ -164,8 +164,25 @@ test("everyday GitHub commands are allowed", () => {
 test("text written through a heredoc is not inspected as commands", () => {
   const body = "Denies `npm publish` and\ngit push -f origin main\n; gh pr merge 1";
   assert.equal(decide(`cat > body.md <<'EOF'\n${body}\nEOF\ngh pr create --body-file body.md`), "allow");
-  assert.equal(decide(`cat <<-EOF > x\n\t${body}\n\tEOF`), "allow");
+  assert.equal(decide(`cat <<-'EOF' > x\n\t${body}\n\tEOF`), "allow");
+  assert.equal(decide("cat <<EOF > x\ngit push -f origin main\nnpm publish\nEOF"), "allow");
   assert.equal(decide("cat > body.md <<EOF\ntext\nEOF\nnpx vsce publish"), "deny", "commands after the heredoc are still inspected");
+});
+
+test("substitutions in an unquoted heredoc are inspected", () => {
+  assert.equal(decide("cat <<EOF\n$(npx vsce publish)\nEOF"), "deny");
+  assert.equal(decide("cat <<EOF\nrun `git push -f` now\nEOF"), "deny");
+  assert.equal(decide("cat <<'EOF'\n$(npx vsce publish) and `git push -f`\nEOF"), "allow", "a quoted delimiter keeps the body literal");
+});
+
+test("shell keywords do not hide the command after them", () => {
+  expectAll("deny", [
+    "if true; then npx vsce publish; fi",
+    "for b in a; do git push origin main; done",
+    "{ git push origin main; }",
+    "! npm publish",
+    "while false; do :; done; until true; do git push -f; done",
+  ]);
 });
 
 test("a here-string does not hide the commands after it", () => {

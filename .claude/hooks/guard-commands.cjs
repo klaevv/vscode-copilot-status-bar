@@ -4,14 +4,16 @@
 // PreToolUse hook for coding agents: a seatbelt against publishing, merging,
 // or rewriting shared history by accident. It is not a security boundary:
 // variables, aliases, scripts and other tools still reach git and the
-// registries. The GitHub rulesets and the protected release environment are
-// the enforcement. Extend it for spellings an agent uses by accident, not to
+// registries. GitHub rulesets and a protected release environment are the
+// enforcement (#11). Extend it for spellings an agent uses by accident, not to
 // chase deliberate evasion.
 //
 // The command is tokenised like a shell does it, so quoted text such as a
-// commit message is one word and never read as a command. Each simple command
+// commit message is one word, not a command. Each simple command
 // is judged by the program it runs. Code that a command runs in turn is judged
-// too: `sh -c` strings, `eval`, `$(...)`, backticks, and heredocs fed to a shell.
+// too: `sh -c` strings, `eval`, `$(...)`, backticks (also inside double quotes
+// and unquoted heredocs), and heredocs fed to a shell. Comments, functions and
+// aliases are not understood.
 
 const { execFileSync } = require("node:child_process");
 const os = require("node:os");
@@ -21,7 +23,7 @@ const REASONS = {
   publish: "Releases are published by the release workflow after the maintainer approves them. Ask the maintainer.",
   merge: "The maintainer merges pull requests. Report that the PR is ready instead.",
   force: "Force pushes and remote deletions rewrite shared history. Push a new commit instead.",
-  main: "main changes only through a merged pull request. Push a feature branch and open a PR.",
+  main: "main changes only through a merged pull request. Push a feature branch and open a PR. If the branch could not be determined, name it: git push -u origin <branch>.",
   settings: "This changes repository settings, releases, secrets, or workflows, which the maintainer owns. Confirm with them first.",
 };
 const DENIED = new Set(["publish", "merge", "force", "main"]);
@@ -34,7 +36,7 @@ const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh"]);
 function parse(command) {
   const pipelines = [[]];
   const nested = [];
-  const heredocs = []; // { pipeline, delimiter, strip }
+  const heredocs = []; // { pipeline, delimiter, strip, literal }
   let words = [];
   let word = null;
   let i = 0;
@@ -84,7 +86,7 @@ function parse(command) {
   };
   const readHeredocBodies = () => {
     while (heredocs.length > 0) {
-      const { pipeline, delimiter, strip } = heredocs.shift();
+      const { pipeline, delimiter, strip, literal } = heredocs.shift();
       const lines = [];
       while (i < command.length) {
         const end = command.indexOf("\n", i);
@@ -94,6 +96,8 @@ function parse(command) {
         if ((strip ? line.replace(/^\t+/, "") : line) === delimiter) break;
         lines.push(line);
       }
+      // An unquoted delimiter lets the shell expand substitutions in the body.
+      if (!literal) nested.push(...substitutionsIn(lines.join("\n")));
       pipeline.body = (pipeline.body ?? []).concat(lines);
     }
   };
@@ -128,7 +132,7 @@ function parse(command) {
       endWord();
       const match = /^<<(-?)\s*(["']?)([^\s"'<>;&|()]+)\2/.exec(command.slice(i));
       if (match) {
-        heredocs.push({ pipeline: pipelines[pipelines.length - 1], delimiter: match[3], strip: match[1] === "-" });
+        heredocs.push({ pipeline: pipelines[pipelines.length - 1], delimiter: match[3], strip: match[1] === "-", literal: match[2] !== "" });
         i += match[0].length;
       } else {
         i += 2;
@@ -168,6 +172,13 @@ function parse(command) {
   return { pipelines: pipelines.filter((pipeline) => pipeline.length > 0), nested };
 }
 
+// Code in `$(...)` and backticks within text the shell expands.
+function substitutionsIn(text) {
+  const found = [];
+  for (const match of text.matchAll(/\$\(((?:[^()]|\([^()]*\))*)\)|`([^`]*)`/g)) found.push(match[1] ?? match[2]);
+  return found;
+}
+
 // ---- Finding the program -------------------------------------------------
 
 const program = (words) => {
@@ -204,6 +215,8 @@ function skipOptions(words, start, owner) {
   return i;
 }
 
+// Shell keywords that can precede a command in the same simple command.
+const KEYWORDS = new Set(["if", "then", "else", "elif", "while", "until", "do", "{", "!"]);
 const WRAPPERS = new Set(["env", "command", "builtin", "exec", "nohup", "time", "nice", "sudo", "timeout", "stdbuf", "xargs"]);
 const RUNNERS = { npx: 0, pnpx: 0, bunx: 0, npm: ["exec", "x"], pnpm: ["dlx", "exec"], yarn: ["dlx", "exec"] };
 
@@ -212,7 +225,7 @@ const RUNNERS = { npx: 0, pnpx: 0, bunx: 0, npm: ["exec", "x"], pnpm: ["dlx", "e
 function resolve(words) {
   let rest = words;
   for (;;) {
-    while (rest.length > 0 && /^[A-Za-z_][A-Za-z0-9_]*=/.test(rest[0])) rest = rest.slice(1);
+    while (rest.length > 0 && (KEYWORDS.has(rest[0]) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(rest[0]))) rest = rest.slice(1);
     const name = program(rest);
     if (WRAPPERS.has(name)) {
       let i = skipOptions(rest, 1, name);
