@@ -6,7 +6,8 @@
 
 <!-- The result of `npm run check`, and what you tried in the Extension
 Development Host (F5) for commands, status bar states, or sign-in. Agents also
-record the review loop here, as AGENTS.md describes. -->
+record the review loop here (.claude/skills/adversarial-review/SKILL.md,
+step 7). -->
 
 ## Boundary changes
 

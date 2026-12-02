@@ -30,7 +30,8 @@ const read = (file) => code(fs.readFileSync(file, "utf8"));
 const workflows = yamlFiles(path.join(github, "workflows")).map((file) => [path.basename(file), read(file)]);
 const actionFiles = [...workflows, ...yamlFiles(path.join(github, "actions")).map((file) => [file, read(file)])];
 
-// Job-level scopes a workflow may write with. Extend deliberately.
+// Job-level scopes a workflow may write with, on trusted triggers only.
+// Extend deliberately.
 const WRITABLE = new Set(["security-events", "id-token", "issues"]);
 
 // Each rule returns its problems in one file's code, so the rules themselves
@@ -77,32 +78,27 @@ function permissionProblems(source) {
 // unlike pull_request from a fork.
 const UNTRUSTED_TRIGGERS = new Set([
   "pull_request_target", "workflow_run", "issues", "issue_comment",
-  "discussion", "discussion_comment", "fork", "watch",
+  "discussion", "discussion_comment", "fork", "watch", "gollum",
 ]);
 
-function triggers(source) {
+// Every word in the `on:` section, up to the next top-level key. Taking words
+// instead of parsing YAML errs towards rejecting: any layout of the section
+// is read, and a branch named like a trigger is flagged too.
+function triggerWords(source) {
   const lines = source.split("\n");
-  const start = lines.findIndex((line) => /^["']?on["']?\s*:/.test(line));
+  const key = (name) => new RegExp(`^["']?${name}["']?\\s*:`);
+  const start = lines.findIndex((line) => key("on").test(line));
   if (start < 0) return [];
-  const inline = lines[start].replace(/^["']?on["']?\s*:/, "");
-  if (inline.trim()) return inline.match(/[\w-]+/g) ?? [];
-  const names = [];
-  let indent;
-  for (const line of lines.slice(start + 1)) {
-    if (line.trim() === "") continue;
-    if (!/^\s/.test(line)) break;
-    const match = /^(\s+)(?:-\s*)?["']?([\w-]+)["']?/.exec(line);
-    indent ??= match?.[1].length;
-    if (match && match[1].length === indent) names.push(match[2]);
-  }
-  return names;
+  const end = lines.findIndex((line, index) => index > start && key("[\\w-]+").test(line));
+  const section = lines.slice(start, end < 0 ? undefined : end).join("\n").replace(key("on"), "");
+  return section.match(/[\w-]+/g) ?? [];
 }
 
 // A workflow that can write must not run on input outsiders control.
 function untrustedWriteTriggers(source) {
   const writes = permissionBlocks(source)
     .some(({ value, scopes }) => value === "write-all" || scopes.some(([, access]) => access === "write"));
-  return writes ? triggers(source).filter((name) => UNTRUSTED_TRIGGERS.has(name)) : [];
+  return writes ? triggerWords(source).filter((name) => UNTRUSTED_TRIGGERS.has(name)) : [];
 }
 
 function installsWithScripts(source) {
@@ -197,6 +193,12 @@ test("the trigger rule rejects writes on untrusted triggers in every form", () =
     `on:\n  - push\n  - fork\n${TOP}${WRITE}`,
     `on:\n    issue_comment:\n        types: [created]\n${TOP}${WRITE}`,
     "on: issues\npermissions: write-all\n",
+    `on: [\n  push,\n  issues\n]\n${TOP}${WRITE}`,
+    `on: {\n  issue_comment: {}\n}\n${TOP}${WRITE}`,
+    `on:\n- push\n- issues\n${TOP}${WRITE}`,
+    `on: &events\n  issues:\n${TOP}${WRITE}`,
+    `on: [push, # comment\n  issues]\n${TOP}${WRITE}`,
+    `on: gollum\n${TOP}${WRITE}`,
     `"on":\n  "pull_request_target":\n${TOP}${WRITE}`,
   ]) assert.notDeepEqual(untrustedWriteTriggers(code(source)), [], source);
   for (const source of [
