@@ -1,7 +1,10 @@
 name: CI
 
 on:
+  # PR branches run once, through pull_request; a push trigger on them would
+  # run each commit twice under different refs that never cancel each other.
   push:
+    branches: [main]
   pull_request:
 
 permissions:
@@ -13,7 +16,12 @@ concurrency:
 
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The context reader has macOS-only file safety code and tests.
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 5
 
     steps:

@@ -2,7 +2,7 @@
   "name": "vscode-copilot-status-bar",
   "displayName": "Copilot Status Bar",
   "description": "Lightweight Copilot token usage meter in the VSCode status bar.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "publisher": "Appforge",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -77,6 +77,13 @@
           ],
           "default": "Used",
           "description": "Choose how Copilot usage is displayed: usage consumed or usage remaining."
+        },
+        "copilotStatusBar.showContextUsage": {
+          "type": "boolean",
+          "default": false,
+          "scope": "application",
+          "tags": ["experimental"],
+          "description": "Experimental: show how many tokens the latest chat reply had in context. Reads local VS Code chat, Copilot, Claude, and Codex session files, which contain your conversations."
         }
       }
     }

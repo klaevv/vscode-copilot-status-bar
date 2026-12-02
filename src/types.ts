@@ -12,6 +12,12 @@ export interface QuotaSnapshot {
   capturedAt: Date;
 }
 
+export interface ContextUsage {
+  usedTokens: number;
+  // When the model call happened, in ms since the epoch, if the log says.
+  at?: number;
+}
+
 export type DisplayMode = "Used" | "Remaining";
 
 export type QuotaViewState =

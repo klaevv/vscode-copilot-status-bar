@@ -1,14 +1,21 @@
 import * as vscode from "vscode";
+import { createContextReader } from "./contextReader";
+import { supportsContextUsage } from "./logFiles";
 import { readLatestQuota, signIn } from "./quotaClient";
 import { nextQuotaViewState } from "./quotaRefresh";
 import { createUsageQuickPickItems, StatusBar } from "./statusBar";
-import { DisplayMode, QuotaViewState } from "./types";
+import { ContextUsage, DisplayMode, QuotaViewState } from "./types";
 
 let timer: NodeJS.Timeout | undefined;
 let countdownTimer: NodeJS.Timeout | undefined;
 let statusBar: StatusBar | undefined;
 let quotaViewState: QuotaViewState = { kind: "unavailable" };
 let displayMode: DisplayMode = "Used";
+let contextTimer: NodeJS.Timeout | undefined;
+let lastContext: ContextUsage | null = null;
+// Keep the status bar hidden until there is quota or context information to show.
+let rendered = false;
+const CONTEXT_POLL_MS = 5000;
 const output = vscode.window.createOutputChannel("Copilot Status Bar");
 
 function getConfig() {
@@ -22,6 +29,37 @@ function getConfig() {
 function readDisplayMode(): DisplayMode {
   const mode = vscode.workspace.getConfiguration("copilotStatusBar").get<string>("displayMode");
   return mode === "Remaining" ? "Remaining" : "Used";
+}
+
+// Opt-in: polls local chat logs only while the setting is on. No network call.
+function restartContextPolling(context: vscode.ExtensionContext) {
+  if (contextTimer) clearInterval(contextTimer);
+  contextTimer = undefined;
+  lastContext = null;
+  const enabled = vscode.workspace.getConfiguration("copilotStatusBar").get("showContextUsage") === true;
+  if (!enabled || !supportsContextUsage()) {
+    renderContext();
+    return;
+  }
+
+  const readContextUsage = createContextReader(context);
+  let reading = false;
+  const timerId = setInterval(poll, CONTEXT_POLL_MS);
+  contextTimer = timerId;
+  void poll();
+
+  async function poll() {
+    if (reading) return;
+    reading = true;
+    const usage = await readContextUsage(() => contextTimer === timerId);
+    reading = false;
+    // Drop results that arrive after polling was restarted or disabled.
+    if (contextTimer !== timerId) return;
+    // A failed or interrupted poll keeps the figure from the last complete one.
+    if (usage === undefined || usage?.usedTokens === lastContext?.usedTokens) return;
+    lastContext = usage;
+    renderContext();
+  }
 }
 
 async function refresh() {
@@ -41,7 +79,14 @@ async function refresh() {
 }
 
 function renderQuota() {
-  statusBar?.update(quotaViewState, displayMode);
+  if (!statusBar) return;
+  statusBar.update(quotaViewState, displayMode, lastContext);
+  rendered = true;
+}
+
+// Context usage is shown in every quota state, not only once quota has loaded.
+function renderContext() {
+  if (rendered || lastContext) renderQuota();
 }
 
 // Re-renders the countdown from the cached snapshot only; no network call.
@@ -121,6 +166,7 @@ async function setRefreshInterval() {
 
 export function activate(context: vscode.ExtensionContext) {
   displayMode = readDisplayMode();
+  rendered = false;
   statusBar = new StatusBar();
   context.subscriptions.push(statusBar, output);
 
@@ -134,6 +180,9 @@ export function activate(context: vscode.ExtensionContext) {
 
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration("copilotStatusBar.showContextUsage")) {
+        restartContextPolling(context);
+      }
       if (e.affectsConfiguration("copilotStatusBar.displayMode")) {
         displayMode = readDisplayMode();
         tickCountdown();
@@ -156,11 +205,14 @@ export function activate(context: vscode.ExtensionContext) {
 
   restartTimer();
   restartCountdownTimer();
+  restartContextPolling(context);
   void refresh();
 }
 
 export function deactivate() {
   if (timer) clearInterval(timer);
   if (countdownTimer) clearInterval(countdownTimer);
+  if (contextTimer) clearInterval(contextTimer);
+  contextTimer = undefined;
   statusBar?.dispose();
 }
