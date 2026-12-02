@@ -32,9 +32,14 @@ const read = (file) => code(fs.readFileSync(file, "utf8"));
 const workflows = yamlFiles(path.join(github, "workflows")).map((file) => [path.basename(file), read(file)]);
 const actionFiles = [...workflows, ...yamlFiles(path.join(github, "actions")).map((file) => [file, read(file)])];
 
-// Job-level scopes a workflow may write with, on trusted triggers only.
-// Extend deliberately.
-const WRITABLE = new Set(["security-events", "id-token", "issues"]);
+// The scopes each job may write with, by workflow, on trusted triggers only.
+// Extend deliberately, and say why in ARCHITECTURE.md.
+const WRITABLE = {
+  "codeql.yml": { analyze: ["security-events"] },
+  "release.yml": { attest: ["id-token", "attestations"], publish: ["id-token"], "github-release": ["contents"] },
+  "scorecard.yml": { analysis: ["security-events", "id-token"] },
+  "triage-reminder.yml": { remind: ["issues"] },
+};
 
 // Each rule returns its problems in one file's code, so the rules themselves
 // can be tested on samples below.
@@ -57,19 +62,24 @@ function permissionBlocks(source) {
       if (!scope || scope[1].length <= match[1].length) break;
       scopes.push([scope[2], scope[3]]);
     }
-    blocks.push({ topLevel: match[1] === "", value: match[2], scopes });
+    // The job is the nearest key above with less indentation.
+    const owner = lines.slice(0, index).reverse()
+      .map((above) => /^(\s*)["']?([\w-]+)["']?\s*:/.exec(above))
+      .find((key) => key && key[1].length < match[1].length);
+    blocks.push({ topLevel: match[1] === "", job: owner?.[2], value: match[2], scopes });
   });
   return blocks;
 }
 
-function permissionProblems(source) {
+function permissionProblems(source, writable) {
   const blocks = permissionBlocks(source);
   const problems = [];
   if (!blocks.some((block) => block.topLevel)) problems.push("no top-level permissions");
-  for (const { topLevel, value, scopes } of blocks) {
+  for (const { topLevel, job, value, scopes } of blocks) {
+    const jobWrites = job !== undefined && Object.hasOwn(writable, job) ? writable[job] : [];
     if (value && value !== "read-all") problems.push(`permissions: ${value}`);
     for (const [scope, access] of scopes) {
-      const allowed = access === "read" || access === "none" || (!topLevel && access === "write" && WRITABLE.has(scope));
+      const allowed = access === "read" || access === "none" || (!topLevel && access === "write" && jobWrites.includes(scope));
       if (!allowed) problems.push(`${topLevel ? "" : "job "}${scope}: ${access}`);
     }
   }
@@ -118,7 +128,7 @@ test("every action is pinned to a full commit SHA", () => {
 });
 
 test("workflows default to read-only permissions and write only allowed scopes", () => {
-  for (const [name, source] of workflows) assert.deepEqual(permissionProblems(source), [], name);
+  for (const [name, source] of workflows) assert.deepEqual(permissionProblems(source, WRITABLE[name] ?? {}), [], name);
 });
 
 test("npm installs in workflows run without install scripts", () => {
@@ -156,13 +166,32 @@ test("the permissions rule rejects write scopes outside the allowlist in every f
     JOB("permissions:\n      contents: write"),
     JOB('permissions:\n      "contents": write'),
     JOB("permissions:\n      # why\n      contents: write"),
-  ]) assert.notDeepEqual(permissionProblems(code(source)), [], source);
+  ]) assert.notDeepEqual(permissionProblems(code(source), { a: ["security-events"] }), [], source);
   for (const source of [
     TOP,
     "permissions: read-all\n",
     JOB("permissions:\n      contents: read\n      security-events: write"),
-    JOB("permissions:\n      id-token: write # signs results"),
-  ]) assert.deepEqual(permissionProblems(code(source)), [], source);
+    JOB("permissions:\n      security-events: write # uploads results"),
+  ]) assert.deepEqual(permissionProblems(code(source), { a: ["security-events"] }), [], source);
+  // Each job writes only the scopes listed for it.
+  assert.notDeepEqual(permissionProblems(code(JOB("permissions:\n      security-events: write")), {}), []);
+  assert.notDeepEqual(permissionProblems(code(JOB("permissions:\n      contents: write")), { a: ["security-events"] }), []);
+  assert.notDeepEqual(permissionProblems(code(JOB("permissions:\n      contents: write")), { b: ["contents"] }), []);
+  const twoJobs = `${TOP}jobs:\n  a:\n    permissions:\n      id-token: write\n  b:\n    permissions:\n      contents: write\n`;
+  assert.deepEqual(permissionProblems(code(twoJobs), { a: ["id-token"], b: ["contents"] }), []);
+  assert.notDeepEqual(permissionProblems(code(twoJobs), { a: ["id-token", "contents"] }), []);
+});
+
+test("the write allowlist names only existing jobs and scopes they use", () => {
+  for (const [name, jobs] of Object.entries(WRITABLE)) {
+    const source = workflows.find(([workflow]) => workflow === name)?.[1];
+    assert.ok(source, `${name} is not a workflow`);
+    const writes = permissionBlocks(source).flatMap(({ job, scopes }) =>
+      scopes.filter(([, access]) => access === "write").map(([scope]) => `${job}: ${scope}`));
+    for (const [job, scopes] of Object.entries(jobs)) {
+      for (const scope of scopes) assert.ok(writes.includes(`${job}: ${scope}`), `${name} job ${job} no longer writes ${scope}`);
+    }
+  }
 });
 
 test("the install rule rejects npm installs that can run scripts", () => {
@@ -208,5 +237,5 @@ test("the trigger rule rejects writes on untrusted triggers in every form", () =
     `on:\n  schedule:\n    - cron: "0 0 * * 1"\n  workflow_dispatch:\n${TOP}${WRITE}`,
     `on:\n  issues:\n${TOP}jobs:\n  a:\n    steps: []\n`,
   ]) assert.deepEqual(untrustedWriteTriggers(code(source)), [], source);
-  assert.deepEqual(permissionProblems(code(`${TOP}${WRITE}`)), []);
+  assert.deepEqual(permissionProblems(code(`${TOP}${WRITE}`), { a: ["issues"] }), []);
 });

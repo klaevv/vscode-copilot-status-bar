@@ -114,8 +114,6 @@ test("pushing a feature branch is allowed", () => {
     "git push origin feature-main-thing",
     "git push origin feat:main-fix",
     "git push --no-verify origin feature",
-    "git push --tags",
-    "git push origin v1.0.0",
     "git -C . push -o ci.skip origin feature",
     "git fetch origin main:main",
     "git pull",
@@ -219,4 +217,26 @@ test("the hook stays silent for allowed commands and other tools", () => {
 test("the hook denies when it cannot read its input", () => {
   const output = JSON.parse(runHook("not json").stdout).hookSpecificOutput;
   assert.equal(output.permissionDecision, "deny");
+});
+
+test("pushing a release tag is denied, since it starts the release workflow", () => {
+  expectAll("deny", [
+    "git push origin v1.2.0",
+    "git push origin refs/tags/v1.2.0",
+    "git push origin HEAD:refs/tags/v1.2.0",
+    "git push --tags",
+    "git push origin --tags",
+    "git push --follow-tags",
+    "git push origin feature --follow-tags",
+    "git push origin tag v1.2.0",
+    "git push origin 'refs/tags/*'",
+    "git push origin refs/tags/*:refs/tags/*",
+  ]);
+  expectAll("allow", [
+    "git push origin feature",
+    "git push -u origin fix/v2-parser",
+    "git push -u origin v2-parser",
+    "git push origin v1-fix",
+    "git tag -l",
+  ]);
 });

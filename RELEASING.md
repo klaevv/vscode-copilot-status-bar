@@ -1,0 +1,94 @@
+# Releasing
+
+Releases are built and published by [`.github/workflows/release.yml`](.github/workflows/release.yml)
+when the maintainer pushes a version tag. The package is built and checked
+without credentials, attested, and published only after the maintainer
+approves the run in the protected `release` environment. Both stores take a
+short-lived OIDC credential from that workflow, so after the first release no
+publishing token is stored.
+
+Whoever can push a `v*.*.*` tag chooses the commit, and so the workflow file,
+that runs. The tag ruleset below is what stops anyone else; the build job's
+check that the tag is on `main` only catches mistakes.
+
+## One-time setup
+
+The maintainer does these once, in this order.
+
+1. **Environment.** In Settings, then Environments, create `release`:
+   - Required reviewers: the maintainer. Leave "Prevent self-review" off,
+     since the maintainer both tags and approves.
+   - Deployment branches and tags: "Selected branches and tags", with one rule
+     of type Tag matching `v*.*.*`.
+2. **Tag ruleset.** In Settings, then Rules, create a tag ruleset targeting
+   `v*`, with "Restrict creations", "Restrict updates" and "Restrict
+   deletions", and the Repository admin role in its bypass list. Only the
+   bypass list can then create or move release tags.
+3. **Visual Studio Marketplace.** In the `Appforge` publisher's management
+   page, open Trusted Publishing and add a policy with any name, owner
+   `klaevv`, repository `vscode-copilot-status-bar`, workflow `release.yml`,
+   and environment `release`. Keep any existing token until the first release
+   has published, then revoke it.
+4. **Open VSX, first release only.** Open VSX registers a trusted publisher for
+   an existing extension only, so the first version is published with a
+   token. Sign in at open-vsx.org with GitHub, sign the publisher agreement,
+   and create an access token in your settings. Create the namespace with
+   `npx ovsx create-namespace Appforge -p <token>`. Add the token to the
+   `release` environment as the secret `OVSX_PAT`.
+5. **Open VSX, after the first release.** Add a trusted publisher for the
+   extension with the same repository, workflow and environment. Then delete
+   the `OVSX_PAT` secret and the token: the workflow uses trusted publishing
+   when the secret is absent.
+
+## Each release
+
+1. In a pull request, set `version` in `package.json`, and move the
+   **Unreleased** entries in `CHANGELOG.md` under a `## <version>` heading,
+   leaving an empty **Unreleased** above it. Keep each
+   `<!-- context-usage:start -->` and `<!-- context-usage:end -->` pair with
+   the lines it wraps. Run `npm run check` and `npm run package`, then merge.
+2. Tag the merge commit on `main` and push the tag. An annotated tag is
+   enough; `git tag -s` signs it if you have signing set up.
+
+   ```sh
+   git switch main && git pull --ff-only
+   git tag -a v1.2.0 -m v1.2.0
+   git push origin v1.2.0
+   ```
+
+3. The **build** job checks that the tag matches `package.json`, has a
+   `CHANGELOG.md` heading and is on `main`, runs `npm run check`, and builds
+   and checks the package. The **attest** job attests it.
+4. Before approving the **publish** job, check that the run's commit is the
+   merge commit you tagged. Publish verifies the attestation, then publishes
+   to Open VSX and the Marketplace.
+5. The **github-release** job creates the GitHub release with the `.vsix` and
+   its checksum.
+
+## When a release goes wrong
+
+The maintainer runs these; the guard hook stops agents from pushing or
+deleting tags.
+
+- **The build job fails** (wrong version, missing changelog heading, failed
+  check): nothing was published. Fix it on `main`, then move the tag with your
+  ruleset bypass: `git tag -d v1.2.0 && git push origin :refs/tags/v1.2.0`, and
+  tag again.
+- **Publishing fails part way:** re-run the failed jobs from the run's page and
+  approve again. A store that already has the version is skipped.
+- **A bad version is live:** neither store accepts the same version twice.
+  Fix it on `main` and release the next patch version.
+
+## Checking a release
+
+Anyone can check that a downloaded `.vsix` is the one the release workflow
+built from this repository:
+
+```sh
+gh attestation verify vscode-copilot-status-bar-1.2.0.vsix \
+  --repo klaevv/vscode-copilot-status-bar \
+  --signer-workflow klaevv/vscode-copilot-status-bar/.github/workflows/release.yml
+```
+
+The release also carries a SHA-256 checksum, to compare with
+`sha256sum` or, on macOS, `shasum -a 256`.
