@@ -79,7 +79,7 @@ function withoutContextBlocks(text) {
   }
   if (inside) throw new Error("context-usage block is not closed");
   // A changelog's Unreleased section left empty by the strip is dropped too.
-  return kept.join("\n").replace(/\n{3,}/g, "\n\n").replace(/^## Unreleased\n\n(?=## )/m, "");
+  return kept.join("\n").replace(/\n{3,}/g, "\n\n").replace(/^## Unreleased[ \t]*\n\n(?=## )/m, "");
 }
 
 // Reads a zip archive's entries: name to contents. Stored and deflated

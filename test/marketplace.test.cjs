@@ -91,6 +91,9 @@ test("context-usage blocks must be balanced", () => {
   assert.equal(withoutContextBlocks("no blocks"), "no blocks");
   assert.equal(withoutContextBlocks(`## Unreleased\n\n${start}\n- x\n${end}\n\n## 1.1.0\n\n- y`), "## 1.1.0\n\n- y");
   assert.equal(withoutContextBlocks("## Unreleased\n\n- kept\n\n## 1.1.0"), "## Unreleased\n\n- kept\n\n## 1.1.0");
+  assert.equal(withoutContextBlocks(`## Unreleased  \n\n${start}\n- x\n${end}\n\n## 1.1.0`), "## 1.1.0");
+  assert.equal(withoutContextBlocks("## Unreleased\n\n### Fixed\n- y\n\n## 1.1.0"), "## Unreleased\n\n### Fixed\n- y\n\n## 1.1.0");
+  assert.equal(withoutContextBlocks(`## Unreleased\n\n${start}\n- x\n${end}\n- keep\n\n## 1.1.0`), "## Unreleased\n\n- keep\n\n## 1.1.0");
   for (const [readme, message] of [
     [`${start}\nb`, /not closed/],
     [`${end}\nb`, /without opening/],
