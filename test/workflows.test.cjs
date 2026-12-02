@@ -1,0 +1,152 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const test = require("node:test");
+
+// Enforces the "Build and CI" rules in ARCHITECTURE.md, so a workflow edit
+// that loosens them fails the check instead of waiting for review. The checks
+// read YAML as lines: they catch accidents, not deliberate evasion such as a
+// command hidden after a " #" inside a string.
+
+const github = path.join(__dirname, "..", ".github");
+
+function yamlFiles(dir) {
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir, { withFileTypes: true, recursive: true })
+    .filter((entry) => entry.isFile() && /\.ya?ml$/.test(entry.name))
+    .map((entry) => path.join(entry.parentPath, entry.name));
+}
+
+// Drops comments and joins continued shell lines.
+function code(text) {
+  return text
+    .split("\n")
+    .map((line) => line.replace(/(^|\s)#.*$/, ""))
+    .join("\n")
+    .replace(/\\\n\s*/g, " ");
+}
+
+const read = (file) => code(fs.readFileSync(file, "utf8"));
+const workflows = yamlFiles(path.join(github, "workflows")).map((file) => [path.basename(file), read(file)]);
+const actionFiles = [...workflows, ...yamlFiles(path.join(github, "actions")).map((file) => [file, read(file)])];
+
+// Job-level scopes a workflow may write with. Extend deliberately.
+const WRITABLE = new Set(["security-events", "id-token"]);
+
+// Each rule returns its problems in one file's code, so the rules themselves
+// can be tested on samples below.
+function unpinnedActions(source) {
+  return [...source.matchAll(/["']?\buses["']?\s*:\s*["']?([^\s"'},]+)/g)]
+    .map(([, ref]) => ref)
+    .filter((ref) => !ref.startsWith("./") && !/^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/.test(ref));
+}
+
+function permissionBlocks(source) {
+  const lines = source.split("\n");
+  const blocks = [];
+  lines.forEach((line, index) => {
+    const match = /^(\s*)["']?permissions["']?\s*:\s*(.*?)\s*$/.exec(line);
+    if (!match) return;
+    const scopes = [];
+    for (const next of lines.slice(index + 1)) {
+      if (next.trim() === "") continue;
+      const scope = /^(\s+)["']?([\w-]+)["']?\s*:\s*["']?([\w-]+)["']?\s*$/.exec(next);
+      if (!scope || scope[1].length <= match[1].length) break;
+      scopes.push([scope[2], scope[3]]);
+    }
+    blocks.push({ topLevel: match[1] === "", value: match[2], scopes });
+  });
+  return blocks;
+}
+
+function permissionProblems(source) {
+  const blocks = permissionBlocks(source);
+  const problems = [];
+  if (!blocks.some((block) => block.topLevel)) problems.push("no top-level permissions");
+  for (const { topLevel, value, scopes } of blocks) {
+    if (value && value !== "read-all") problems.push(`permissions: ${value}`);
+    for (const [scope, access] of scopes) {
+      const allowed = access === "read" || access === "none" || (!topLevel && access === "write" && WRITABLE.has(scope));
+      if (!allowed) problems.push(`${topLevel ? "" : "job "}${scope}: ${access}`);
+    }
+  }
+  return problems;
+}
+
+function installsWithScripts(source) {
+  return [...source.matchAll(/\bnpm\s+(ci|clean-install|install|i|add|update)\b[^\n;&|]*/g)]
+    .map(([command]) => command)
+    .filter((command) => !/\s--ignore-scripts(\s|$)/.test(command));
+}
+
+test("there are workflows to check", () => {
+  assert.ok(workflows.length > 0);
+});
+
+test("every action is pinned to a full commit SHA", () => {
+  for (const [name, source] of actionFiles) assert.deepEqual(unpinnedActions(source), [], name);
+});
+
+test("workflows default to read-only permissions and write only allowed scopes", () => {
+  for (const [name, source] of workflows) assert.deepEqual(permissionProblems(source), [], name);
+});
+
+test("npm installs in workflows run without install scripts", () => {
+  for (const [name, source] of actionFiles) assert.deepEqual(installsWithScripts(source), [], name);
+});
+
+// Forms that once slipped past these rules, or nearly did.
+const SHA = "3d3c42e5aac5ba805825da76410c181273ba90b1";
+const TOP = "permissions:\n  contents: read\n";
+const JOB = (block) => `${TOP}jobs:\n  a:\n    ${block}\n    steps: []\n`;
+
+test("the pin rule rejects unpinned forms and accepts pinned ones", () => {
+  for (const source of [
+    "- uses: actions/checkout@v7",
+    "- {uses: actions/checkout@v7}",
+    '- "uses": actions/checkout@v7',
+    `- uses: actions/checkout@${SHA.slice(0, 7)}`,
+    "    uses: o/r/.github/workflows/w.yml@main",
+    "- uses: docker://alpine:3",
+  ]) assert.notDeepEqual(unpinnedActions(code(source)), [], source);
+  for (const source of [`- uses: actions/checkout@${SHA} # v7.0.1`, `- uses: "actions/checkout@${SHA}"`, "- uses: ./local"]) {
+    assert.deepEqual(unpinnedActions(code(source)), [], source);
+  }
+});
+
+test("the permissions rule rejects write scopes outside the allowlist in every form", () => {
+  for (const source of [
+    "jobs: {}",
+    `${TOP}  packages: write\n`,
+    "permissions: write-all\n",
+    "permissions: {contents: read}\n",
+    JOB("permissions: write-all"),
+    JOB("permissions: {contents: write}"),
+    JOB('permissions: { "contents": "write" }'),
+    JOB("permissions:\n      contents: write"),
+    JOB('permissions:\n      "contents": write'),
+    JOB("permissions:\n      # why\n      contents: write"),
+  ]) assert.notDeepEqual(permissionProblems(code(source)), [], source);
+  for (const source of [
+    TOP,
+    "permissions: read-all\n",
+    JOB("permissions:\n      contents: read\n      security-events: write"),
+    JOB("permissions:\n      id-token: write # signs results"),
+  ]) assert.deepEqual(permissionProblems(code(source)), [], source);
+});
+
+test("the install rule rejects npm installs that can run scripts", () => {
+  for (const source of [
+    "run: npm ci",
+    "run: npm  ci # --ignore-scripts",
+    "run: npm ci --ignore-scripts=false",
+    "run: npm clean-install",
+    "run: |\n  npm install\n  npm test",
+    "run: npm ci --foreground-scripts && echo --ignore-scripts",
+  ]) assert.notDeepEqual(installsWithScripts(code(source)), [], source);
+  for (const source of [
+    "run: npm ci --ignore-scripts",
+    "run: |\n  npm ci \\\n    --ignore-scripts",
+    "run: npm run check",
+  ]) assert.deepEqual(installsWithScripts(code(source)), [], source);
+});

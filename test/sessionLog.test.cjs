@@ -89,7 +89,9 @@ test("resume state keeps a digest and checks the full boundary after a short app
 test("classification reads a prefix and stops at the last complete line", async () => {
   const { bytes, read, reads } = memoryReader(`first\n${"y".repeat(20 * 1024)}`);
   const seen = [];
-  assert.equal(await classifyPrefix(read, bytes.length, (prefix) => (seen.push(prefix), "/work/app")), "/work/app");
+  // Folder keys follow the platform's path rules.
+  const folder = process.platform === "win32" ? "c:\\work\\app" : "/work/app";
+  assert.equal(await classifyPrefix(read, bytes.length, (prefix) => (seen.push(prefix), folder)), folder);
   assert.deepEqual(seen, ["first\n"]);
   assert.ok(reads.every(({ start, length }) => start + length <= 16 * 1024));
 });

@@ -1,0 +1,32 @@
+version: 2
+
+# Version updates wait a week after a release, so a compromised version is
+# usually caught and pulled before it reaches a pull request here. Security
+# updates, once enabled in the repository settings, are not delayed. Minor and
+# patch updates are grouped; each major update gets its own pull request.
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      dev-dependencies:
+        dependency-type: development
+        update-types: [minor, patch]
+    commit-message:
+      prefix: "chore(deps)"
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    commit-message:
+      prefix: "ci(deps)"
