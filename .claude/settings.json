@@ -1,0 +1,31 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(npx vsce publish*)",
+      "Bash(npx @vscode/vsce publish*)",
+      "Bash(npx ovsx publish*)",
+      "Bash(npm run publish*)",
+      "Bash(npm publish*)",
+      "Bash(git push --force*)",
+      "Bash(git push -f*)",
+      "Bash(git push origin main*)",
+      "Bash(gh pr merge*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/guard-commands.cjs"],
+            "timeout": 10,
+            "onFailure": "block"
+          }
+        ]
+      }
+    ]
+  }
+}
