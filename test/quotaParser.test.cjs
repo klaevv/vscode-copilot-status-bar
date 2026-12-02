@@ -90,6 +90,7 @@ test("describeQuotaFailure names a failed status without response text", () => {
     [499, "499 client error"],
     [500, "500 server error"],
     [599, "599 server error"],
+    [600, "600 unexpected status"],
     [304, "304 unexpected status"],
     [101, "101 unexpected status"],
   ]) {

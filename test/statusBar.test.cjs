@@ -6,7 +6,8 @@ const test = require("node:test");
 // would show in the hover, and an image would make its own network request.
 // This fake follows VS Code: appendText escapes Markdown syntax, appendMarkdown
 // does not. It checks what the tooltip asks VS Code to render, not VS Code's own
-// escaping.
+// escaping. A bare URL is left as is by appendText too; it can render as a link
+// but never as an image.
 class MarkdownString {
   constructor() { this.value = ""; }
   appendMarkdown(value) { this.value += value; return this; }
