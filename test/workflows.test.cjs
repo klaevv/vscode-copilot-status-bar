@@ -4,36 +4,85 @@ const path = require("node:path");
 const test = require("node:test");
 
 // Enforces the "Build and CI" rules in ARCHITECTURE.md, so a workflow edit
-// that loosens them fails the check instead of waiting for review.
+// that loosens them fails the check instead of waiting for review. The checks
+// read YAML as lines; an unusual form fails rather than slipping through.
 
-const dir = path.join(__dirname, "..", ".github", "workflows");
-const workflows = fs.readdirSync(dir)
-  .filter((name) => /\.ya?ml$/.test(name))
-  .map((name) => [name, fs.readFileSync(path.join(dir, name), "utf8")]);
+const github = path.join(__dirname, "..", ".github");
+
+function yamlFiles(dir) {
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir, { withFileTypes: true, recursive: true })
+    .filter((entry) => entry.isFile() && /\.ya?ml$/.test(entry.name))
+    .map((entry) => path.join(entry.parentPath, entry.name));
+}
+
+// Drops comments and joins continued shell lines.
+function code(file) {
+  return fs.readFileSync(file, "utf8")
+    .split("\n")
+    .map((line) => line.replace(/(^|\s)#.*$/, ""))
+    .join("\n")
+    .replace(/\\\n\s*/g, " ");
+}
+
+const workflows = yamlFiles(path.join(github, "workflows")).map((file) => [path.basename(file), code(file)]);
+const actionFiles = [...workflows, ...yamlFiles(path.join(github, "actions")).map((file) => [file, code(file)])];
+
+// Job-level scopes a workflow may write with. Extend deliberately.
+const WRITABLE = new Set(["security-events", "id-token"]);
 
 test("there are workflows to check", () => {
   assert.ok(workflows.length > 0);
 });
 
 test("every action is pinned to a full commit SHA", () => {
-  for (const [name, source] of workflows) {
-    for (const [, ref] of source.matchAll(/^\s*(?:-\s*)?uses:\s*(\S+)/gm)) {
+  for (const [name, source] of actionFiles) {
+    for (const [, ref] of source.matchAll(/["']?\buses["']?\s*:\s*["']?([^\s"'},]+)/g)) {
       if (ref.startsWith("./")) continue;
-      assert.match(ref, /@[0-9a-f]{40}$/, `${name}: ${ref}`);
+      assert.match(ref, /^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/, `${name}: ${ref}`);
     }
   }
 });
 
-test("every workflow sets read-only default permissions", () => {
+function permissionBlocks(source) {
+  const lines = source.split("\n");
+  const blocks = [];
+  lines.forEach((line, index) => {
+    const match = /^(\s*)permissions:\s*(\S*)\s*$/.exec(line);
+    if (!match) return;
+    const scopes = {};
+    for (const next of lines.slice(index + 1)) {
+      if (next.trim() === "") continue;
+      const scope = /^(\s+)([\w-]+):\s*(\S+)\s*$/.exec(next);
+      if (!scope || scope[1].length <= match[1].length) break;
+      scopes[scope[2]] = scope[3];
+    }
+    blocks.push({ topLevel: match[1] === "", value: match[2], scopes });
+  });
+  return blocks;
+}
+
+test("workflows default to read-only permissions and write only allowed scopes", () => {
   for (const [name, source] of workflows) {
-    assert.match(source, /^permissions:\s*(read-all|\n\s+contents:\s*read)\s*$/m, name);
+    const blocks = permissionBlocks(source);
+    const top = blocks.find((block) => block.topLevel);
+    assert.ok(top, `${name} has no top-level permissions`);
+    if (top.value) assert.equal(top.value, "read-all", name);
+    for (const value of Object.values(top.scopes)) assert.match(value, /^(read|none)$/, name);
+    for (const block of blocks.filter((block) => !block.topLevel)) {
+      assert.ok(!block.value || block.value === "read-all", `${name}: permissions: ${block.value}`);
+      for (const [scope, value] of Object.entries(block.scopes)) {
+        if (value === "write") assert.ok(WRITABLE.has(scope), `${name}: ${scope}: write`);
+        else assert.match(value, /^(read|none)$/, `${name}: ${scope}: ${value}`);
+      }
+    }
   }
 });
 
 test("npm installs in workflows run without install scripts", () => {
-  for (const [name, source] of workflows) {
-    for (const [line] of source.matchAll(/\bnpm (ci|install|i)\b.*$/gm)) {
-      assert.match(line, /--ignore-scripts\b/, `${name}: ${line}`);
+  for (const [name, source] of actionFiles) {
+    for (const [command] of source.matchAll(/\bnpm\s+(ci|clean-install|install|i|add|update)\b[^\n;&|]*/g)) {
+      assert.match(command, /\s--ignore-scripts(\s|$)/, `${name}: ${command}`);
     }
   }
 });

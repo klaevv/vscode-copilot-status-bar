@@ -154,7 +154,7 @@ See the [architecture and code guidelines](ARCHITECTURE.md) for module boundarie
 offline behavior, and test expectations.
 
 ```sh
-npm ci --ignore-scripts
+npm ci --ignore-scripts  # install scripts stay off, as in CI
 npm run check
 ```
 
