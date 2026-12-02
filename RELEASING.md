@@ -32,7 +32,8 @@ The maintainer does these once, in this order.
 4. **Open VSX, first release only.** Open VSX registers a trusted publisher for
    an existing extension only, so the first version is published with a
    token. Sign in at open-vsx.org with GitHub, sign the publisher agreement,
-   create the `Appforge` namespace, and create an access token. Add it to the
+   and create an access token in your settings. Create the namespace with
+   `npx ovsx create-namespace Appforge -p <token>`. Add the token to the
    `release` environment as the secret `OVSX_PAT`.
 5. **Open VSX, after the first release.** Add a trusted publisher for the
    extension with the same repository, workflow and environment. Then delete
@@ -65,6 +66,9 @@ The maintainer does these once, in this order.
    its checksum.
 
 ## When a release goes wrong
+
+The maintainer runs these; the guard hook stops agents from pushing or
+deleting tags.
 
 - **The build job fails** (wrong version, missing changelog heading, failed
   check): nothing was published. Fix it on `main`, then move the tag with your

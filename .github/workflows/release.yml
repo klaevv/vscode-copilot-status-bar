@@ -52,8 +52,12 @@ jobs:
             echo "::error::Tag $TAG points to a commit that is not on main."
             exit 1
           fi
-          if ! grep -qxF "## $version" CHANGELOG.md; then
-            echo "::error::CHANGELOG.md has no '## $version' heading."
+          # The heading must be outside context-usage blocks, which the
+          # package leaves out.
+          if ! awk '/^<!-- context-usage:start -->$/ { skip = 1; next }
+                    /^<!-- context-usage:end -->$/ { skip = 0; next }
+                    !skip' CHANGELOG.md | grep -qxF "## $version"; then
+            echo "::error::CHANGELOG.md has no '## $version' heading outside context-usage blocks."
             exit 1
           fi
 
