@@ -592,7 +592,8 @@ function usePlatform(t, platform) {
   t.after(() => Object.defineProperty(process, "platform", original));
 }
 
-test("the Linux adapter closes unverified handles before either read phase", async (t) => {
+// Emulates Linux on the real filesystem, so it needs POSIX paths.
+test("the Linux adapter closes unverified handles before either read phase", { skip: process.platform === "win32" }, async (t) => {
   usePlatform(t, "linux");
   const { home, read, chat, copilot, copilotLog } = setup(t, null);
   const open = promises.open;
