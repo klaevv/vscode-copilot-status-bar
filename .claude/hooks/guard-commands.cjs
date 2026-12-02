@@ -20,7 +20,7 @@ const os = require("node:os");
 const path = require("node:path");
 
 const REASONS = {
-  publish: "Releases are published by the release workflow after the maintainer approves them. Ask the maintainer.",
+  publish: "Releases are published by the release workflow, after the maintainer pushes a version tag and approves the run. Ask the maintainer.",
   merge: "The maintainer merges pull requests. Report that the PR is ready instead.",
   force: "Force pushes and remote deletions rewrite shared history. Push a new commit instead.",
   main: "main changes only through a merged pull request. Push a feature branch and open a PR. If the branch could not be determined, name it: git push -u origin <branch>.",
@@ -264,6 +264,9 @@ function publish(name, words) {
 
 const MAIN_BRANCHES = new Set(["main", "master"]);
 const PUSH_REWRITES = new Set(["--force", "--force-with-lease", "--force-if-includes", "--delete", "--mirror", "--all", "--prune"]);
+// Pushing a version tag starts the release workflow.
+const PUSH_TAGS = new Set(["--tags", "--follow-tags"]);
+const RELEASE_TAG = /^(refs\/tags\/)?v\d/;
 
 function gitPush(words, at, branch) {
   const positional = [];
@@ -273,6 +276,7 @@ function gitPush(words, at, branch) {
       i++;
     } else if (word.startsWith("--")) {
       if (PUSH_REWRITES.has(word.split("=")[0])) return "force";
+      if (PUSH_TAGS.has(word)) return "publish";
     } else if (word.startsWith("-")) {
       if (/[fd]/.test(word.slice(1))) return "force";
     } else {
@@ -281,6 +285,7 @@ function gitPush(words, at, branch) {
   }
   const refspecs = positional.slice(1);
   if (refspecs.some((spec) => spec.startsWith("+") || spec.startsWith(":"))) return "force";
+  if (refspecs.includes("tag") || refspecs.some((spec) => RELEASE_TAG.test(spec.split(":").pop()))) return "publish";
   const current = branch ?? "main"; // unknown: assume the worst
   const targets = refspecs.length > 0 ? refspecs.map((spec) => spec.split(":").pop()) : [current];
   const lands = (target) => MAIN_BRANCHES.has((target === "HEAD" ? current : target).replace(/^refs\/heads\//, ""));

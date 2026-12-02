@@ -32,9 +32,14 @@ const read = (file) => code(fs.readFileSync(file, "utf8"));
 const workflows = yamlFiles(path.join(github, "workflows")).map((file) => [path.basename(file), read(file)]);
 const actionFiles = [...workflows, ...yamlFiles(path.join(github, "actions")).map((file) => [file, read(file)])];
 
-// Job-level scopes a workflow may write with, on trusted triggers only.
-// Extend deliberately.
-const WRITABLE = new Set(["security-events", "id-token", "issues"]);
+// The job-level scopes each workflow may write with, on trusted triggers only.
+// Extend deliberately, and say why in ARCHITECTURE.md.
+const WRITABLE = {
+  "codeql.yml": ["security-events"],
+  "release.yml": ["id-token", "attestations", "contents"],
+  "scorecard.yml": ["security-events", "id-token"],
+  "triage-reminder.yml": ["issues"],
+};
 
 // Each rule returns its problems in one file's code, so the rules themselves
 // can be tested on samples below.
@@ -62,14 +67,14 @@ function permissionBlocks(source) {
   return blocks;
 }
 
-function permissionProblems(source) {
+function permissionProblems(source, writable) {
   const blocks = permissionBlocks(source);
   const problems = [];
   if (!blocks.some((block) => block.topLevel)) problems.push("no top-level permissions");
   for (const { topLevel, value, scopes } of blocks) {
     if (value && value !== "read-all") problems.push(`permissions: ${value}`);
     for (const [scope, access] of scopes) {
-      const allowed = access === "read" || access === "none" || (!topLevel && access === "write" && WRITABLE.has(scope));
+      const allowed = access === "read" || access === "none" || (!topLevel && access === "write" && writable.includes(scope));
       if (!allowed) problems.push(`${topLevel ? "" : "job "}${scope}: ${access}`);
     }
   }
@@ -118,7 +123,7 @@ test("every action is pinned to a full commit SHA", () => {
 });
 
 test("workflows default to read-only permissions and write only allowed scopes", () => {
-  for (const [name, source] of workflows) assert.deepEqual(permissionProblems(source), [], name);
+  for (const [name, source] of workflows) assert.deepEqual(permissionProblems(source, WRITABLE[name] ?? []), [], name);
 });
 
 test("npm installs in workflows run without install scripts", () => {
@@ -156,13 +161,25 @@ test("the permissions rule rejects write scopes outside the allowlist in every f
     JOB("permissions:\n      contents: write"),
     JOB('permissions:\n      "contents": write'),
     JOB("permissions:\n      # why\n      contents: write"),
-  ]) assert.notDeepEqual(permissionProblems(code(source)), [], source);
+  ]) assert.notDeepEqual(permissionProblems(code(source), ["security-events"]), [], source);
   for (const source of [
     TOP,
     "permissions: read-all\n",
     JOB("permissions:\n      contents: read\n      security-events: write"),
-    JOB("permissions:\n      id-token: write # signs results"),
-  ]) assert.deepEqual(permissionProblems(code(source)), [], source);
+    JOB("permissions:\n      security-events: write # uploads results"),
+  ]) assert.deepEqual(permissionProblems(code(source), ["security-events"]), [], source);
+  // Each workflow writes only the scopes listed for it.
+  assert.notDeepEqual(permissionProblems(code(JOB("permissions:\n      security-events: write")), []), []);
+  assert.notDeepEqual(permissionProblems(code(JOB("permissions:\n      contents: write")), ["security-events"]), []);
+});
+
+test("the write allowlist names only existing workflows and scopes they use", () => {
+  const names = workflows.map(([name]) => name);
+  for (const [name, scopes] of Object.entries(WRITABLE)) {
+    assert.ok(names.includes(name), `${name} is not a workflow`);
+    const source = workflows.find(([workflow]) => workflow === name)[1];
+    for (const scope of scopes) assert.match(source, new RegExp(`\\b${scope}:\\s*write\\b`), `${name} no longer writes ${scope}`);
+  }
 });
 
 test("the install rule rejects npm installs that can run scripts", () => {
@@ -208,5 +225,5 @@ test("the trigger rule rejects writes on untrusted triggers in every form", () =
     `on:\n  schedule:\n    - cron: "0 0 * * 1"\n  workflow_dispatch:\n${TOP}${WRITE}`,
     `on:\n  issues:\n${TOP}jobs:\n  a:\n    steps: []\n`,
   ]) assert.deepEqual(untrustedWriteTriggers(code(source)), [], source);
-  assert.deepEqual(permissionProblems(code(`${TOP}${WRITE}`)), []);
+  assert.deepEqual(permissionProblems(code(`${TOP}${WRITE}`), ["issues"]), []);
 });

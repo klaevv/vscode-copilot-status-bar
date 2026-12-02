@@ -5,6 +5,13 @@
 Only the latest release on the VS Code Marketplace is supported. Fixes ship in
 a new release; older versions are not patched.
 
+## Verifying a release
+
+Each release on GitHub carries the `.vsix` and its SHA-256 checksum, and the
+package has a build provenance attestation from this repository's release
+workflow. [RELEASING.md](RELEASING.md#checking-a-release) shows how to check
+both.
+
 ## Reporting a vulnerability
 
 Report privately through GitHub:
