@@ -1,7 +1,10 @@
 name: CI
 
 on:
+  # PR branches run once, through pull_request; a push trigger on them would
+  # run each commit twice under different refs that never cancel each other.
   push:
+    branches: [main]
   pull_request:
 
 permissions:
