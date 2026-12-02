@@ -93,7 +93,8 @@ export interface SessionRoot {
   // The directory's canonical path; listed paths are built from it.
   readonly path: string;
   // Entries of a directory inside the root; empty if it cannot be listed.
-  list(directory: string): Promise<string[]>;
+  // A function property, so callers may pass it on without its object.
+  readonly list: (directory: string) => Promise<string[]>;
   stat(file: string): Promise<LogStat>;
   // Opens the version of `file` described by `expected` and passes `consume` a
   // reader bounded to it. Logs are appended to while they are read, so the same

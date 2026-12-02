@@ -153,9 +153,13 @@ For bugs and support requests, use the [GitHub issue tracker](https://github.com
 See the [architecture and code guidelines](ARCHITECTURE.md) for module boundaries,
 offline behavior, and test expectations.
 
+Use Node.js 22.12 or later; `.nvmrc` names the version CI uses. On an older
+Node, npm skips the linter's binary and `npm run lint` fails with "Cannot find
+native binding".
+
 ```sh
 npm ci --ignore-scripts  # install scripts stay off, as in CI
-npm run check
+npm run check            # lint, type-check, tests, and coverage floors
 ```
 
 Press `F5` to launch an Extension Development Host.
