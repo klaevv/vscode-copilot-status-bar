@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { parseCopilotUserResponse } = require("../out/quotaParser.js");
+const { describeQuotaFailure, parseCopilotUserResponse } = require("../out/quotaParser.js");
 
 const paidQuota = {
   entitlement: 300,
@@ -77,5 +77,23 @@ test("rejects missing or malformed quota data", () => {
         }),
       /invalid percent_remaining/,
     );
+  }
+});
+
+test("describeQuotaFailure names a failed status without response text", () => {
+  for (const [status, expected] of [
+    [401, "401 unauthorized"],
+    [403, "403 forbidden"],
+    [404, "404 not found"],
+    [429, "429 rate limited"],
+    [400, "400 client error"],
+    [499, "499 client error"],
+    [500, "500 server error"],
+    [599, "599 server error"],
+    [600, "600 unexpected status"],
+    [304, "304 unexpected status"],
+    [101, "101 unexpected status"],
+  ]) {
+    assert.equal(describeQuotaFailure(status), expected);
   }
 });

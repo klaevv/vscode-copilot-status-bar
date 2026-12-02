@@ -82,8 +82,8 @@ function renderTooltip(
 ): vscode.MarkdownString {
   const md = new vscode.MarkdownString(undefined, true);
   md.appendMarkdown("**Copilot premium request quota**\n\n");
-  // TODO(#7): planName is remote text; render it literally.
-  md.appendMarkdown(`Plan: ${snapshot.planName}\n\n`);
+  // planName comes from GitHub: as text, a link or image in it stays inert.
+  md.appendMarkdown("Plan: ").appendText(snapshot.planName).appendMarkdown("\n\n");
   if (snapshot.unlimited) {
     md.appendMarkdown("Unlimited entitlement\n\n");
   } else {

@@ -123,6 +123,8 @@ Copilot, Claude, and Codex can change without notice. See
 - Access tokens are held in memory only and are never written to disk.
 - Requests are sent only to `https://api.github.com`.
 - The extension collects no analytics or telemetry.
+- The log records a failed quota request as its status and a category, or a
+  fixed message such as "could not be read as JSON", never response text.
 - Only if you turn on `showContextUsage`, the extension reads VS Code's local
   chat session files for the current window, and Copilot agent session files in
   `~/.copilot/session-state` (shared with Copilot CLI) to find those started in
@@ -139,8 +141,8 @@ Copilot, Claude, and Codex can change without notice. See
 
 - **Sign in is shown:** run **Copilot Status Bar: Sign In to GitHub** and choose
   the GitHub account that has Copilot access.
-- **Copilot — is shown:** run **Copilot Status Bar: Show Log** for the response
-  status, then try **Copilot Status Bar: Refresh**.
+- **Copilot — is shown:** run **Copilot Status Bar: Show Log** for the failure
+  status or reason, then try **Copilot Status Bar: Refresh**.
 - **Values are marked stale:** the last successful value is being kept visible
   because a refresh failed. Check the log and your network connection.
 
