@@ -17,9 +17,11 @@ function yamlFiles(dir) {
     .map((entry) => path.join(entry.parentPath, entry.name));
 }
 
-// Drops comments and joins continued shell lines.
+// Drops comments and joins continued shell lines. A Windows checkout has
+// CRLF line endings.
 function code(text) {
   return text
+    .replace(/\r\n/g, "\n")
     .split("\n")
     .map((line) => line.replace(/(^|\s)#.*$/, ""))
     .join("\n")
@@ -199,6 +201,7 @@ test("the trigger rule rejects writes on untrusted triggers in every form", () =
     `on: &events\n  issues:\n${TOP}${WRITE}`,
     `on: [push, # comment\n  issues]\n${TOP}${WRITE}`,
     `on: gollum\n${TOP}${WRITE}`,
+    "on: issues\r\npermissions:\r\n  contents: read # x\r\n  issues: write\r\n",
     `"on":\n  "pull_request_target":\n${TOP}${WRITE}`,
   ]) assert.notDeepEqual(untrustedWriteTriggers(code(source)), [], source);
   for (const source of [
