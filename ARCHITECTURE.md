@@ -35,6 +35,7 @@ Stop and get the maintainer's agreement before any of these, then update this fi
 - anything persisted to disk, `globalState`, or secrets storage
 - a runtime dependency, telemetry, or a webview
 - a new activation event, an `engines.vscode` bump, or a change to workspace-trust capabilities
+- a change to `.github/workflows/`, the npm scripts, or `.claude/`. Hooks and settings in `.claude/` run on the machine of anyone who opens the repository with Claude Code, so review them like CI. `.claude/` is agent tooling only: it is left out of the package, and its tests live in `test/`.
 
 ## Verification
 

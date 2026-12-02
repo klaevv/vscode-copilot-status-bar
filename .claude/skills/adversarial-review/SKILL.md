@@ -17,7 +17,7 @@ Classify every finding:
 4. **Ordinary bugs**: wrong output, broken behaviour.
 5. **Maintainability**: naming, structure, docs drift, test quality.
 
-A confirmed class 1 or 2 finding blocks, and so does a confirmed class 4 bug. Class 3 blocks when the fix is cheap. Class 5 never blocks; fix it only when trivial. Classify context-usage findings against "What is at stake" and "What is not a security bug" in [ARCHITECTURE.md](../../../ARCHITECTURE.md).
+A confirmed class 1 or 2 finding blocks, and so does a confirmed class 4 bug. Class 3 blocks when the fix is cheap. Class 5 never blocks; fix it only when trivial. Classify context-usage findings against "What is at stake" and "What is not a security bug" in [ARCHITECTURE.md](../../../ARCHITECTURE.md): the cases listed there are class 4, weighed against the complexity of a fix instead of blocking. This section is the one definition of the bar; other review instructions link here.
 
 ## Steps
 
@@ -31,8 +31,11 @@ A confirmed class 1 or 2 finding blocks, and so does a confirmed class 4 bug. Cl
 
 ## Subagent rules
 
+An agent without subagents runs each lens as its own pass, one after another, rereading the diff fresh for each.
+
 Every reviewer and verifier:
 
+- writes probe inputs that mention blocked commands (publish, merge, force push) to a file, because the command guard reads inline shell text.
 - is read-only in the working tree. To run code, it copies the repository into a scratch directory and runs `npm ci --ignore-scripts && npm run check` there, so parallel agents never share `out/`.
 - reports each finding with `file:line`, a concrete scenario (inputs, then outcome), class, confidence, and whether it was proven by execution.
 - lists the areas it checked and found sound, so a quiet review is distinguishable from a shallow one.
