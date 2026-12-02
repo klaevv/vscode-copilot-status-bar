@@ -51,6 +51,8 @@ function restartContextPolling(context: vscode.ExtensionContext) {
   async function poll() {
     if (reading) return;
     reading = true;
+    // The reader catches its own errors; the flag is cleared regardless, so an
+    // unexpected throw cannot stop polling for the rest of the session.
     let usage: ContextUsage | null | undefined;
     try {
       usage = await readContextUsage(() => contextTimer === timerId);

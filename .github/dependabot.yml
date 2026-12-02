@@ -12,6 +12,10 @@ updates:
     cooldown:
       default-days: 7
     groups:
+      # oxlint and its type-aware engine move together, even when their
+      # releases clear the cooldown on different days.
+      oxlint:
+        patterns: ["oxlint", "oxlint-tsgolint"]
       dev-dependencies:
         dependency-type: development
         update-types: [minor, patch]

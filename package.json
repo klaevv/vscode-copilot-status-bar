@@ -95,7 +95,7 @@
     "test": "node --test",
     "lint": "oxlint --type-aware --deny-warnings --report-unused-disable-directives",
     "precoverage": "npm run compile",
-    "coverage": "node --test --experimental-test-coverage --test-coverage-include=\"out/**\" --test-coverage-include=\".claude/**\" --test-coverage-lines=91 --test-coverage-branches=87 --test-coverage-functions=84",
+    "coverage": "node --test --experimental-test-coverage --test-coverage-include=\"out/**\" --test-coverage-include=\".claude/**\" --test-coverage-lines=89 --test-coverage-branches=86 --test-coverage-functions=81",
     "check": "npm run lint && npm run coverage",
     "vscode:prepublish": "npm run compile",
     "package": "vsce package",

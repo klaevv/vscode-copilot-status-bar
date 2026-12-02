@@ -36,11 +36,12 @@ Stop and get the maintainer's agreement before any of these, then update this fi
 - anything persisted to disk, `globalState`, or secrets storage
 - a runtime dependency, telemetry, or a webview
 - a new activation event, an `engines.vscode` bump, or a change to workspace-trust capabilities
-- a change to `.github/workflows/`, `.github/dependabot.yml`, the npm scripts, or `.claude/`. Hooks and settings in `.claude/` run on the machine of anyone who opens the repository with Claude Code, so review them like CI. `.claude/` is agent tooling only: it is left out of the package, and its tests live in `test/`.
+- a change to `.github/workflows/`, `.github/dependabot.yml`, `.oxlintrc.json`, the npm scripts, or `.claude/`. Hooks and settings in `.claude/` run on the machine of anyone who opens the repository with Claude Code, so review them like CI. `.claude/` is agent tooling only: it is left out of the package, and its tests live in `test/`.
 
 ## Verification
 
 - `npm run check` lints, compiles under strict TypeScript, and runs the Node tests with synthetic responses and fixed timestamps. Changes to parsing, formatting, or refresh decisions get a regression test there.
 - Lint is [oxlint](.oxlintrc.json) with type information: its correctness rules, plus errors for `eval`, `new Function`, and promises that are dropped, misused, or awaited when they are not promises. Warnings fail the check too. Filesystem and network confinement are enforced by the architecture test, not the linter.
-- The check also fails if coverage of `out/` and `.claude/` falls below the line, branch, and function floors in the `coverage` script in `package.json`. Raise a floor when coverage rises; lowering one needs the maintainer's agreement.
+- The check also fails if coverage of `out/` and `.claude/` falls below the line, branch, and function floors in the `coverage` script in `package.json`. Platform-only tests are skipped elsewhere, so each floor is the lowest figure across the CI platforms (Windows today). Raise a floor when coverage rises on every platform; lowering one needs the maintainer's agreement.
+- `tsconfig.json` names its `node` types: the type-aware lint runs a TypeScript 7 based checker, which includes no `@types` packages by default.
 - For host behavior (commands, status bar states, auth and config events), run the Extension Development Host (F5) and report what you exercised.
