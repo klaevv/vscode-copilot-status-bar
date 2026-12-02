@@ -140,7 +140,9 @@ export async function openSessionRoot(
       guard();
       await checkPath(file);
       guard();
-      const handle = await files.open(root, file);
+      // An open can fail transiently (EMFILE, EAGAIN); retry with backoff rather
+      // than remembering this version as unreadable.
+      const handle = await files.open(root, file).catch(() => undefined);
       if (!handle) throw new UnverifiedLog();
       try {
         if (!unchanged(await handle.stat())) throw new ChangedLog();

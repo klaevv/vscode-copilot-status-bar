@@ -13,6 +13,8 @@
 - Context tokens: keep only token counts from VS Code chat logs in memory, and
   read at most 64 MiB of session logs per check, so a large backlog is caught up
   over the next checks instead of in one burst.
+- Context tokens: retry a session log that failed to open, for example when too
+  many files are open, instead of hiding that session until its log changes.
 
 ## 1.1.0
 

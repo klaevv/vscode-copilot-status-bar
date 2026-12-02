@@ -410,6 +410,24 @@ test("a log that failed to read is not read again until it changes", async (t) =
   assert.deepEqual(readsOf(copilotLog("bad")), []);
 });
 
+test("a log that failed to open is retried without waiting for it to change", async (t) => {
+  const { read, copilot, copilotLog, usageRecord } = setup(t);
+  copilot("old", workspace, 111, 1);
+  copilot("new", workspace, 222, 2);
+  assert.equal(await read(), 222);
+  fs.appendFileSync(copilotLog("new"), lines([usageRecord(333, 3)]));
+  let failures = 1;
+  beforeOpen = (file) => {
+    if (file === copilotLog("new") && failures-- > 0) {
+      throw Object.assign(new Error("too many open files"), { code: "EMFILE" });
+    }
+  };
+  await read();
+  let figure;
+  for (let poll = 0; poll < 3 && figure !== 333; poll++) figure = await read();
+  assert.equal(figure, 333);
+});
+
 test("another folder's session is classified from a prefix and then left alone", async (t) => {
   const { read, copilot, copilotLog, usageRecord } = setup(t);
   copilot("mine", workspace, 111, 1);

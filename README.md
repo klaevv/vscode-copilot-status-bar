@@ -82,7 +82,8 @@ differently, and the Claude agent's widget appears to leave out cached tokens.
   unavailable, next to `Sign in` or `Copilot —`.
 - Agent sessions require a local folder open in the current window. VS Code chat
   sessions for the current window can still be read in an empty or remote window.
-- Codex sessions are searched only in the 30 most recent days that have one.
+- Codex sessions are searched only in the 30 most recent day folders, counting
+  days with no session.
 - When you go back to an older session, its figure can take up to a minute to
   appear. Only the most recent sessions are checked every 5 seconds.
 - Tool data moved with a custom home directory is not found. A tool directory
@@ -91,7 +92,8 @@ differently, and the Claude agent's widget appears to leave out cached tokens.
   ignored, as is anything that is not a regular file.
 - An agent session started through a symlinked path, such as `~/dev/app` where
   `~/dev` links to `/Volumes/x/dev`, matches a window opened on that same
-  symlinked path, but not one opened on the real path. The session's folder is
+  symlinked path, but not one opened on the real path. A session started on the
+  real path matches a window opened on either. The session's folder is
   compared as case-sensitive text and is never looked up on disk. A session
   recorded with a different spelling can be skipped on a case-insensitive volume.
 - The reader skips agent logs larger than 512 MiB and VS Code chat logs larger
@@ -127,8 +129,11 @@ Copilot, Claude, and Codex can change without notice. See
   an open folder, and Claude session files for open folders under
   `~/.claude/projects` (shared with Claude Code) and Codex session files under
   `~/.codex/sessions` (shared with Codex). Those files contain your conversations; the extension takes token counts from them and
-  does not log, store, or send their contents. Between checks it keeps only token
-  counts in memory, not conversation text.
+  does not log, store, or send their contents. To tell sessions apart it also
+  opens the start of session files that may belong to other folders: every
+  Copilot and Codex session, and Claude sessions in a project directory whose
+  name another folder shares. Between checks it keeps token counts, times, session file paths and
+  folder paths in memory, never conversation text.
 
 ## Troubleshooting
 
