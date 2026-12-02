@@ -242,6 +242,22 @@ test("an unclassifiable log is not re-read until it changes", async (t) => {
 
 const readsOf = (file) => reads.filter((read) => read.file === file);
 
+test("empty windows read chat logs from desktop user-data storage", async (t) => {
+  const { home } = setup(t);
+  folders = [];
+  const root = path.join(home, "globalStorage", "emptyWindowChatSessions");
+  fs.mkdirSync(root, { recursive: true });
+  fs.writeFileSync(path.join(root, "local.jsonl"), lines([{ kind: 0, v: { requests: [{ promptTokens: 111 }] } }]));
+  const globalStorageUri = {
+    ...uri(path.join(home, "globalStorage", "extension")),
+    scheme: "vscode-userdata",
+    authority: "",
+  };
+  const read = createContextReader({ globalStorageUri }, files);
+
+  assert.deepEqual(await read(() => true), { usedTokens: 111 });
+});
+
 test("a session file or parent symlink cannot lead outside the session root", { skip: process.platform === "win32" }, async (t) => {
   const { home, read, copilot, copilotLog } = setup(t);
   copilot("mine", workspace, 111, 1);

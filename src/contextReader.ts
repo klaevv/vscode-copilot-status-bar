@@ -106,7 +106,10 @@ export function createContextReader(
 
   // Chat session logs sit beside this extension's storage directory.
   const storage = context.storageUri ?? context.globalStorageUri;
-  const chatSessions = storage.scheme === "file"
+  // The desktop extension host also exposes local profile storage as vscode-userdata.
+  const isLocalStorage = storage.scheme === "file" ||
+    (storage.scheme === "vscode-userdata" && storage.authority === "" && path.isAbsolute(storage.fsPath));
+  const chatSessions = isLocalStorage
     ? path.join(path.dirname(storage.fsPath), context.storageUri ? "chatSessions" : "emptyWindowChatSessions")
     : undefined;
   const sources: SourceState[] = contextSources(os.homedir(), chatSessions)
