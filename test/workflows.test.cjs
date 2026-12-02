@@ -31,7 +31,7 @@ const workflows = yamlFiles(path.join(github, "workflows")).map((file) => [path.
 const actionFiles = [...workflows, ...yamlFiles(path.join(github, "actions")).map((file) => [file, read(file)])];
 
 // Job-level scopes a workflow may write with. Extend deliberately.
-const WRITABLE = new Set(["security-events", "id-token"]);
+const WRITABLE = new Set(["security-events", "id-token", "issues"]);
 
 // Each rule returns its problems in one file's code, so the rules themselves
 // can be tested on samples below.

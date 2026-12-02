@@ -1,0 +1,61 @@
+name: Weekly triage reminder
+
+# Opens an issue assigned to the repository owner listing what needs triage,
+# so security reports and alerts get looked at even when notifications are
+# missed. GitHub's own notifications stay the first alert. Uses only the
+# workflow token: it cannot read Dependabot alerts or private reports, so
+# those are linked rather than counted.
+on:
+  schedule:
+    - cron: "41 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+      pull-requests: read
+      security-events: read
+
+    steps:
+      - name: Open or update the reminder issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          SERVER: ${{ github.server_url }}
+        run: |
+          set -euo pipefail
+          url="$SERVER/$GH_REPO"
+          title="Weekly security triage"
+
+          # Prints how many lines a command printed. A failed read is shown
+          # as unknown, not zero; its error stays in this run's log.
+          count() {
+            local out
+            if out=$("$@"); then grep -c . <<<"$out" || true; else echo "unknown"; fi
+          }
+          scanning=$(count gh api --paginate "repos/$GH_REPO/code-scanning/alerts?state=open&per_page=100" --jq '.[].number')
+          updates=$(count gh pr list --state open --author app/dependabot --limit 100 --json number --jq '.[].number')
+
+          body=$(cat <<BODY
+          Check each item and close this issue. SECURITY.md promises an acknowledgement within 7 days of a private report.
+
+          - [ ] [Private vulnerability reports]($url/security/advisories)
+          - [ ] [Dependabot alerts]($url/security/dependabot)
+          - [ ] [Code scanning alerts]($url/security/code-scanning) (open: $scanning)
+          - [ ] [Dependabot pull requests]($url/pulls?q=is%3Apr+is%3Aopen+author%3Aapp%2Fdependabot) (open: $updates)
+          BODY
+          )
+
+          existing=$(gh issue list --state open --author app/github-actions --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body "Still open. This week:"$'\n\n'"$body"
+          else
+            gh issue create --title "$title" --assignee "$OWNER" --body "$body"
+          fi
