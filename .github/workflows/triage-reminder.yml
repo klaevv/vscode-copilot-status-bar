@@ -4,7 +4,8 @@ name: Weekly triage reminder
 # so security reports and alerts get looked at even when notifications are
 # missed. GitHub's own notifications stay the first alert. Uses only the
 # workflow token: it cannot read Dependabot alerts or private reports, so
-# those are linked rather than counted.
+# those are linked rather than counted. GitHub disables scheduled workflows
+# after 60 days without repository activity; run it by hand to restart it.
 on:
   schedule:
     - cron: "41 6 * * 1"
@@ -44,7 +45,7 @@ jobs:
           updates=$(count gh pr list --state open --author app/dependabot --limit 100 --json number --jq '.[].number')
 
           body=$(cat <<BODY
-          Check each item and close this issue. SECURITY.md promises an acknowledgement within 7 days of a private report.
+          Check each item and close this issue. Answer private reports within the times in SECURITY.md.
 
           - [ ] [Private vulnerability reports]($url/security/advisories)
           - [ ] [Dependabot alerts]($url/security/dependabot)

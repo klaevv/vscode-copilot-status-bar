@@ -73,6 +73,38 @@ function permissionProblems(source) {
   return problems;
 }
 
+// Events anyone can cause whose runs still get the repository's own token,
+// unlike pull_request from a fork.
+const UNTRUSTED_TRIGGERS = new Set([
+  "pull_request_target", "workflow_run", "issues", "issue_comment",
+  "discussion", "discussion_comment", "fork", "watch",
+]);
+
+function triggers(source) {
+  const lines = source.split("\n");
+  const start = lines.findIndex((line) => /^["']?on["']?\s*:/.test(line));
+  if (start < 0) return [];
+  const inline = lines[start].replace(/^["']?on["']?\s*:/, "");
+  if (inline.trim()) return inline.match(/[\w-]+/g) ?? [];
+  const names = [];
+  let indent;
+  for (const line of lines.slice(start + 1)) {
+    if (line.trim() === "") continue;
+    if (!/^\s/.test(line)) break;
+    const match = /^(\s+)(?:-\s*)?["']?([\w-]+)["']?/.exec(line);
+    indent ??= match?.[1].length;
+    if (match && match[1].length === indent) names.push(match[2]);
+  }
+  return names;
+}
+
+// A workflow that can write must not run on input outsiders control.
+function untrustedWriteTriggers(source) {
+  const writes = permissionBlocks(source)
+    .some(({ value, scopes }) => value === "write-all" || scopes.some(([, access]) => access === "write"));
+  return writes ? triggers(source).filter((name) => UNTRUSTED_TRIGGERS.has(name)) : [];
+}
+
 function installsWithScripts(source) {
   return [...source.matchAll(/\bnpm\s+(ci|clean-install|install|i|add|update)\b[^\n;&|]*/g)]
     .map(([command]) => command)
@@ -149,4 +181,27 @@ test("the install rule rejects npm installs that can run scripts", () => {
     "run: |\n  npm ci \\\n    --ignore-scripts",
     "run: npm run check",
   ]) assert.deepEqual(installsWithScripts(code(source)), [], source);
+});
+
+test("workflows that write do not run on triggers outsiders control", () => {
+  for (const [name, source] of workflows) assert.deepEqual(untrustedWriteTriggers(source), [], name);
+});
+
+test("the trigger rule rejects writes on untrusted triggers in every form", () => {
+  const WRITE = "jobs:\n  a:\n    permissions:\n      issues: write\n    steps: []\n";
+  for (const source of [
+    `on:\n  pull_request_target:\n${TOP}${WRITE}`,
+    `on:\n  issue_comment:\n    types: [created]\n${TOP}${WRITE}`,
+    `on: [push, issues]\n${TOP}${WRITE}`,
+    `on: workflow_run\n${TOP}${WRITE}`,
+    `on:\n  - push\n  - fork\n${TOP}${WRITE}`,
+    `on:\n    issue_comment:\n        types: [created]\n${TOP}${WRITE}`,
+    "on: issues\npermissions: write-all\n",
+    `"on":\n  "pull_request_target":\n${TOP}${WRITE}`,
+  ]) assert.notDeepEqual(untrustedWriteTriggers(code(source)), [], source);
+  for (const source of [
+    `on:\n  schedule:\n    - cron: "0 0 * * 1"\n  workflow_dispatch:\n${TOP}${WRITE}`,
+    `on:\n  issues:\n${TOP}jobs:\n  a:\n    steps: []\n`,
+  ]) assert.deepEqual(untrustedWriteTriggers(code(source)), [], source);
+  assert.deepEqual(permissionProblems(code(`${TOP}${WRITE}`)), []);
 });

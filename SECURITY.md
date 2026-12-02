@@ -22,8 +22,8 @@ contain conversations.
 - An acknowledgement within 7 days.
 - An assessment of whether the report is accepted, with a severity rated in the
   GitHub advisory.
-- For a high or critical vulnerability, a fixed release within 30 days of
-  confirming it. Lower severities are fixed in a regular release.
+- For a high or critical vulnerability, a fixed release within 30 days of the
+  report. Lower severities are fixed in a regular release.
 - Disclosure through a GitHub security advisory when the fix is released, with
   credit if you want it. A CVE is requested through GitHub for confirmed
   vulnerabilities.

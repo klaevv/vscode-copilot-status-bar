@@ -32,8 +32,9 @@ installable `.vsix`.
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) says where code and tests belong. Logic that
   can be a pure function goes in the core, with a test.
-- A change to parsing, formatting, or refresh decisions comes with a regression
-  test. `npm run check` must pass; fix lint findings in code.
+- `npm run check` must pass; the
+  [Verification](ARCHITECTURE.md#verification) section says what it covers and
+  which changes need a regression test. Fix lint findings in code.
 - Update the README and ARCHITECTURE.md when behaviour or what the extension
   reads or sends changes, and add a line under **Unreleased** in
   [CHANGELOG.md](CHANGELOG.md) for anything a user would notice.

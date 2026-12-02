@@ -5,7 +5,8 @@
 ## Verification
 
 <!-- The result of `npm run check`, and what you tried in the Extension
-Development Host (F5) for commands, status bar states, or sign-in. -->
+Development Host (F5) for commands, status bar states, or sign-in. Agents also
+record the review loop here, as AGENTS.md describes. -->
 
 ## Boundary changes
 
