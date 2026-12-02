@@ -13,8 +13,7 @@ let quotaViewState: QuotaViewState = { kind: "unavailable" };
 let displayMode: DisplayMode = "Used";
 let contextTimer: NodeJS.Timeout | undefined;
 let lastContext: ContextUsage | null = null;
-// Whether the status bar has been drawn; before the first quota refresh finishes
-// it stays hidden rather than flash "unavailable".
+// Keep the status bar hidden until there is quota or context information to show.
 let rendered = false;
 const CONTEXT_POLL_MS = 5000;
 const output = vscode.window.createOutputChannel("Copilot Status Bar");
@@ -87,7 +86,7 @@ function renderQuota() {
 
 // Context usage is shown in every quota state, not only once quota has loaded.
 function renderContext() {
-  if (rendered) renderQuota();
+  if (rendered || lastContext) renderQuota();
 }
 
 // Re-renders the countdown from the cached snapshot only; no network call.

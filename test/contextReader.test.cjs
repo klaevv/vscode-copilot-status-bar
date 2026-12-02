@@ -273,6 +273,20 @@ test("a linked session root or tool directory is followed", { skip: process.plat
   assert.equal(await read(), 222);
 });
 
+test("in-root file and directory aliases do not displace a distinct session", { skip: process.platform === "win32" }, async (t) => {
+  const { read, copilot, copilotLog } = setup(t);
+  copilot("last-reply", workspace, 222, 2);
+  copilot("last-write", workspace, 111, 1);
+  fs.utimesSync(copilotLog("last-reply"), 1, 1);
+  fs.utimesSync(copilotLog("last-write"), 2, 2);
+  fs.mkdirSync(path.dirname(copilotLog("linked-file")));
+  fs.symlinkSync(copilotLog("last-write"), copilotLog("linked-file"));
+  fs.symlinkSync(path.dirname(copilotLog("last-write")), path.dirname(copilotLog("linked-parent")), "dir");
+
+  assert.equal(await read(), 222);
+  assert.equal(readsOf(copilotLog("last-write")).length, 2, "one classification and one usage read");
+});
+
 test("a growing log is read from where the last poll stopped", async (t) => {
   const { read, copilot, copilotLog, usageRecord } = setup(t);
   copilot("a", workspace, 111, 1);

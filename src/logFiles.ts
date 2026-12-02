@@ -113,31 +113,34 @@ export async function openSessionRoot(
   const root = await files.realpath(directory).catch(() => undefined);
   if (!root) return undefined;
 
-  // Guards listing and stat only. A path swapped after this check exposes names
-  // and metadata, which ARCHITECTURE.md accepts; contents are verified in `open`.
-  async function scoped(file: string): Promise<string> {
-    const resolved = await files.realpath(file);
-    if (!isWithinRoot(root as string, resolved)) throw new Error("Path outside the session directory");
-    return resolved;
-  }
+  // Reject links below the canonical root. The adapter verifies the original
+  // path at open time too, in case a component changes after this check.
+  const checkPath = async (file: string): Promise<void> => {
+    if (!isWithinRoot(root, file)) throw new UnverifiedLog();
+    const resolved = await files.realpath(file).catch(() => undefined);
+    if (resolved !== file) throw new UnverifiedLog();
+  };
 
   return {
     path: root,
     list: async (directory) => {
       try {
-        return await files.list(await scoped(directory));
+        await checkPath(directory);
+        return await files.list(directory);
       } catch {
         return [];
       }
     },
-    stat: async (file) => files.stat(await scoped(file)),
+    stat: async (file) => {
+      await checkPath(file);
+      return files.stat(file);
+    },
     readVersion: async (file, expected, consume) => {
       const unchanged = (stat: LogStat) => stat.identity === expected.identity && stat.size >= expected.size;
       guard();
-      const resolved = await files.realpath(file).catch(() => undefined);
+      await checkPath(file);
       guard();
-      if (!resolved) throw new UnverifiedLog();
-      const handle = await files.open(root, resolved);
+      const handle = await files.open(root, file);
       if (!handle) throw new UnverifiedLog();
       try {
         if (!unchanged(await handle.stat())) throw new ChangedLog();

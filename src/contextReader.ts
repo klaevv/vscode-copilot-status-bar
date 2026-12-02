@@ -12,8 +12,8 @@ import {
   needsClassifying,
   OverBudget,
   ReadBytes,
+  readResumeEdge,
   Resume,
-  resumesCleanly,
 } from "./sessionLog";
 import { ContextUsage } from "./types";
 
@@ -234,19 +234,21 @@ export function createContextReader(
     if (previous?.stat.version === stat.version && !previous.partial) return previous;
     if (stat.size > source.maxBytes) return { stat, usage: null };
 
-    let resume: Resume = { parser: source.createParser(), offset: 0, edge: Buffer.alloc(0), usage: null };
+    let resume: Resume = { parser: source.createParser(), offset: 0, usage: null };
     try {
       return await root.readVersion(file, stat, async (unmetered) => {
         const read = metered(unmetered);
+        let edge: Buffer | undefined;
         const grown = previous && (previous.partial ? stat.size >= previous.stat.size : stat.size > previous.stat.size);
         if (previous?.resume?.offset && grown && stat.identity === previous.stat.identity) {
-          if (await resumesCleanly(read, previous.resume)) {
+          edge = await readResumeEdge(read, previous.resume);
+          if (edge) {
             resume = previous.resume;
             // A failed or cancelled feed can leave the parser partially updated.
             tails.delete(file);
           }
         }
-        return { stat, usage: await feedLog(read, stat.size, resume, source.maxLineBytes, guard), resume };
+        return { stat, usage: await feedLog(read, stat.size, resume, source.maxLineBytes, guard, edge), resume };
       });
     } catch (error) {
       if (error instanceof OverBudget) {

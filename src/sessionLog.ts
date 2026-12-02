@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { setImmediate } from "node:timers/promises";
 import { UsageParser } from "./contextParser";
 import { LogFolder, localFolderKey } from "./contextSelection";
@@ -12,7 +13,7 @@ import { ContextUsage } from "./types";
 export const PREFIX_BYTES = [16 * 1024, 1024 * 1024];
 // A log is read in pieces of this size, so a large one is never held whole.
 const READ_CHUNK_BYTES = 256 * 1024;
-// Bytes kept from before the read position to notice a log rewritten in place.
+// Bytes checked before the read position to notice a log rewritten in place.
 const EDGE_BYTES = 64;
 const NEWLINE = 0x0a;
 
@@ -39,7 +40,7 @@ export interface Resume {
   parser: UsageParser;
   // Bytes consumed so far; an incomplete last line is read again next time.
   offset: number;
-  edge: Buffer;
+  edge?: { length: number; digest: string };
   // Inside a line too long to parse, which is skipped up to its newline.
   skipping?: boolean;
   // The parser's usage for the bytes consumed so far.
@@ -84,12 +85,18 @@ export async function classifyPrefix(
   return null;
 }
 
-// Whether a resumed read still lines up with the bytes before its offset. A VS
+function edgeDigest(bytes: Buffer): string {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
+// Reads the boundary for a resume only if it still matches the saved digest. A VS
 // Code chat log can be rewritten in place (e.g. compacted) and then grow past
 // the old size; these bytes then differ and the log is read from the start.
-export async function resumesCleanly(read: ReadBytes, resume: Resume): Promise<boolean> {
+export async function readResumeEdge(read: ReadBytes, resume: Resume): Promise<Buffer | undefined> {
   const { edge, offset } = resume;
-  return (await read(offset - edge.length, edge.length)).equals(edge);
+  if (!edge) return undefined;
+  const bytes = await read(offset - edge.length, edge.length);
+  return bytes.length === edge.length && edgeDigest(bytes) === edge.digest ? bytes : undefined;
 }
 
 // Feeds the complete lines between `resume.offset` and `size` to the parser, in
@@ -101,6 +108,7 @@ export async function feedLog(
   resume: Resume,
   maxLineBytes: number,
   guard: () => void,
+  edge: Buffer = Buffer.alloc(0),
 ): Promise<ContextUsage | null> {
   let position = resume.offset;
   let pending: Buffer[] = [];
@@ -109,8 +117,9 @@ export async function feedLog(
   // Consumes bytes without parsing them.
   function advance(bytes: Buffer): void {
     const newEdge = bytes.subarray(Math.max(0, bytes.length - EDGE_BYTES));
-    const oldEdge = resume.edge.subarray(Math.max(0, resume.edge.length + newEdge.length - EDGE_BYTES));
-    resume.edge = Buffer.concat([oldEdge, newEdge]);
+    const oldEdge = edge.subarray(Math.max(0, edge.length + newEdge.length - EDGE_BYTES));
+    edge = Buffer.concat([oldEdge, newEdge]);
+    resume.edge = { length: edge.length, digest: edgeDigest(edge) };
     resume.offset += bytes.length;
   }
 

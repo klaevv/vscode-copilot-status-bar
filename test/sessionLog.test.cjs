@@ -5,7 +5,7 @@ const {
   classifyPrefix,
   feedLog,
   needsClassifying,
-  resumesCleanly,
+  readResumeEdge,
 } = require("../out/sessionLog.js");
 
 // sessionLog is pure: bytes come from an in-memory reader, never a file.
@@ -25,7 +25,7 @@ function recorder() {
   return { pieces, parser: { feed: (lines) => (pieces.push(lines), { usedTokens: pieces.length }) } };
 }
 
-const fresh = (parser) => ({ parser, offset: 0, edge: Buffer.alloc(0), usage: null });
+const fresh = (parser) => ({ parser, offset: 0, usage: null });
 const stat = (size, identity = "1:1", version = `${identity}:${size}`) => ({ size, identity, version, mtime: 0 });
 
 test("only complete lines are fed, and an incomplete last line is left for the next read", async () => {
@@ -35,7 +35,7 @@ test("only complete lines are fed, and an incomplete last line is left for the n
   await feedLog(read, bytes.length, resume, 1024, () => {});
   assert.deepEqual(pieces, ['{"a":1}\n{"b":2}\n']);
   assert.equal(resume.offset, 16);
-  assert.ok(await resumesCleanly(read, resume));
+  assert.ok(await readResumeEdge(read, resume));
 });
 
 test("a line over the limit is skipped and the lines after it are still fed", async () => {
@@ -66,8 +66,24 @@ test("a rewrite before the resume offset is noticed", async () => {
   const before = memoryReader('{"a":1}\n');
   const resume = fresh(recorder().parser);
   await feedLog(before.read, before.bytes.length, resume, 1024, () => {});
-  assert.equal(await resumesCleanly(memoryReader('{"a":9}\n{"b":2}\n').read, resume), false);
-  assert.equal(await resumesCleanly(memoryReader('{"a":1}\n{"b":2}\n').read, resume), true);
+  assert.equal(await readResumeEdge(memoryReader('{"a":9}\n{"b":2}\n').read, resume), undefined);
+  assert.deepEqual(await readResumeEdge(memoryReader('{"a":1}\n{"b":2}\n').read, resume), before.bytes);
+});
+
+test("resume state keeps a digest and checks the full boundary after a short append", async () => {
+  const original = JSON.stringify({ message: "x".repeat(80) }) + "\n";
+  const before = memoryReader(original);
+  const resume = fresh({ feed: () => null });
+  await feedLog(before.read, before.bytes.length, resume, 1024, () => {});
+
+  const after = memoryReader(original + "\n");
+  const edge = await readResumeEdge(after.read, resume);
+  await feedLog(after.read, after.bytes.length, resume, 1024, () => {}, edge);
+  assert.equal(resume.edge.length, 64);
+  assert.match(resume.edge.digest, /^[0-9a-f]{64}$/);
+  assert.deepEqual(Object.keys(resume.edge).sort(), ["digest", "length"]);
+  const rewritten = memoryReader(original.slice(0, -20) + "y" + original.slice(-19) + "\n");
+  assert.equal(await readResumeEdge(rewritten.read, resume), undefined);
 });
 
 test("classification reads a prefix and stops at the last complete line", async () => {
