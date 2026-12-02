@@ -25,8 +25,10 @@ npm ci --ignore-scripts  # install scripts stay off, as in CI
 npm run check            # lint, type-check, tests, and coverage floors
 ```
 
-Press `F5` to launch an Extension Development Host. `npm run package` builds an
-installable `.vsix`.
+Press `F5` to launch an Extension Development Host with a development build,
+which includes the experimental context usage. `npm run package` builds and
+checks the Marketplace `.vsix`, which leaves it out; see
+[Build and package](ARCHITECTURE.md#build-and-package).
 
 ## Making a change
 

@@ -16,6 +16,12 @@ let lastContext: ContextUsage | null = null;
 // Keep the status bar hidden until there is quota or context information to show.
 let rendered = false;
 const CONTEXT_POLL_MS = 5000;
+
+// Set by the bundler (scripts/build.cjs): false in Marketplace builds. Each
+// use is written out in full so the bundler can fold it to a constant and
+// drop context usage, and every module it imports, from the bundle. Unbundled,
+// as in the unit tests, it is undefined and the feature is built in.
+declare const CONTEXT_USAGE_BUILD: boolean | undefined;
 const output = vscode.window.createOutputChannel("Copilot Status Bar");
 
 function getConfig() {
@@ -186,7 +192,10 @@ export function activate(context: vscode.ExtensionContext) {
 
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration("copilotStatusBar.showContextUsage")) {
+      if (
+        (typeof CONTEXT_USAGE_BUILD === "undefined" || CONTEXT_USAGE_BUILD) &&
+        e.affectsConfiguration("copilotStatusBar.showContextUsage")
+      ) {
         restartContextPolling(context);
       }
       if (e.affectsConfiguration("copilotStatusBar.displayMode")) {
@@ -211,7 +220,7 @@ export function activate(context: vscode.ExtensionContext) {
 
   restartTimer();
   restartCountdownTimer();
-  restartContextPolling(context);
+  if (typeof CONTEXT_USAGE_BUILD === "undefined" || CONTEXT_USAGE_BUILD) restartContextPolling(context);
   void refresh();
 }
 

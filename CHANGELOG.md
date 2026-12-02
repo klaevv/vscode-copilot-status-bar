@@ -2,11 +2,14 @@
 
 ## Unreleased
 
+- Ship the extension as one bundled file, and shrink the package from 1.1 MB
+  to under 50 KB with a smaller icon.
 - Log a failed quota request as its status and a category, such as
   `429 rate limited`, instead of the start of the response body, and log a
   response that is not JSON without quoting it (#6).
 - Show the plan name in the tooltip as plain text, so a link or image in it
   does not render (#7).
+<!-- context-usage:start -->
 - Context tokens: show the figure when not signed in to GitHub or when the quota
   is unavailable, follow a symlinked `~/.claude`, `~/.copilot`, or `~/.codex`,
   read large session logs in bounded chunks, and stop re-checking sessions that
@@ -20,13 +23,16 @@
   over the next checks instead of in one burst.
 - Context tokens: retry a session log that failed to open, for example when too
   many files are open, instead of hiding that session until its log changes.
+<!-- context-usage:end -->
 
+<!-- context-usage:start -->
 ## 1.1.0
 
 - Experimental, off by default: show how many tokens the latest Copilot, Claude,
   or Codex chat reply had in context. Turn on
   `copilotStatusBar.showContextUsage`. This reads local session logs, which
   contain your conversations; see the README for details. Tested on macOS only.
+<!-- context-usage:end -->
 
 ## 1.0.0
 

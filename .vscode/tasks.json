@@ -3,11 +3,11 @@
   "tasks": [
     {
       "type": "npm",
-      "script": "compile",
+      "script": "build",
       "group": { "kind": "build", "isDefault": true },
       "problemMatcher": "$tsc",
-      "label": "npm: compile",
-      "detail": "tsc -p ./"
+      "label": "npm: build",
+      "detail": "Type-check, then bundle with context usage built in"
     }
   ]
 }
