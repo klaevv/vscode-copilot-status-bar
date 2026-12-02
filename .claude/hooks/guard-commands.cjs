@@ -18,10 +18,29 @@ const REASONS = {
   settings: "This changes repository settings, releases, secrets, or workflows, which the maintainer owns. Confirm with them first.",
 };
 
+const SHELLS = /(^|[\s/|])(sh|bash|zsh|dash|eval|source|xargs)(\s|$)/;
+
+// Drops heredoc bodies, which are text written to a file or a program's
+// input. A heredoc fed to a shell is kept, since its lines are commands.
+function withoutHeredocs(command) {
+  const kept = [];
+  let delimiter;
+  for (const line of command.split("\n")) {
+    if (delimiter !== undefined) {
+      if (line.replace(/^\t+/, "") === delimiter) delimiter = undefined;
+      continue;
+    }
+    kept.push(line);
+    const opener = /(?<!<)<<(?!<)-?\s*(["']?)([\w.-]+)\1/.exec(line);
+    if (opener && !SHELLS.test(line)) delimiter = opener[2];
+  }
+  return kept.join("\n");
+}
+
 // Splits a shell command into simple commands. Quotes are dropped, so
 // `sh -c 'git push -f'` is inspected as the words it runs.
 function simpleCommands(command) {
-  return command
+  return withoutHeredocs(command)
     .replace(/["'\\]/g, " ")
     .split(/&&|\|\||[;|&\n()`]|\$\(/)
     .map((part) => part.trim().split(/\s+/).filter(Boolean))

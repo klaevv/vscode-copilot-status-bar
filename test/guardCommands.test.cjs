@@ -112,6 +112,22 @@ test("everyday GitHub commands are allowed", () => {
   }
 });
 
+test("text written through a heredoc is not inspected as commands", () => {
+  const body = "Denies `npm publish` and\ngit push -f origin main\n; gh pr merge 1";
+  assert.equal(decide(`cat > body.md <<'EOF'\n${body}\nEOF\ngh pr create --body-file body.md`), "allow");
+  assert.equal(decide(`cat <<-EOF > x\n\t${body}\n\tEOF`), "allow");
+  assert.equal(decide(`cat > body.md <<EOF\ntext\nEOF\nnpx vsce publish`), "deny", "commands after the heredoc are still inspected");
+});
+
+test("a here-string does not hide the commands after it", () => {
+  assert.equal(decide("grep x <<< word\ngit push -f"), "deny");
+});
+
+test("a heredoc fed to a shell is inspected", () => {
+  assert.equal(decide("bash <<'EOF'\ngit push -f\nEOF"), "deny");
+  assert.equal(decide("cat <<EOF | sh\nnpx vsce publish\nEOF"), "deny");
+});
+
 test("a deny anywhere in a compound command wins over an ask", () => {
   assert.equal(decide("gh release create v1 && npx vsce publish"), "deny");
 });
