@@ -3,7 +3,8 @@
 ## Unreleased
 
 - Log a failed quota request as its status and a category, such as
-  `429 rate limited`, instead of the start of the response body (#6).
+  `429 rate limited`, instead of the start of the response body, and log a
+  response that is not JSON without quoting it (#6).
 - Show the plan name in the tooltip as plain text, so a link or image in it
   does not render (#7).
 - Context tokens: show the figure when not signed in to GitHub or when the quota

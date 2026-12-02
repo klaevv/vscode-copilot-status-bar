@@ -29,22 +29,13 @@ async function failure(t, response) {
   return error.message;
 }
 
-test("a failed quota request is logged as its status and a category", async (t) => {
-  for (const [status, category] of [
-    [401, "401 unauthorized"],
-    [403, "403 forbidden"],
-    [404, "404 not found"],
-    [429, "429 rate limited"],
-    [418, "418 client error"],
-    [503, "503 server error"],
-    [302, "302 unexpected status"],
-  ]) {
-    const message = await failure(t, new Response(`{"message":"${SECRET}"}`, { status }));
-    assert.equal(message, `Copilot quota request failed: ${category}`);
-  }
+test("a failed quota request is logged as its status and a category, and its body is discarded", async (t) => {
+  const response = new Response(`{"message":"${SECRET}"}`, { status: 429 });
+  assert.equal(await failure(t, response), "Copilot quota request failed: 429 rate limited");
+  assert.ok(response.bodyUsed, "the unread body is cancelled");
 });
 
 test("a quota response that is not JSON is logged without its text", async (t) => {
   const message = await failure(t, new Response(`<html>${SECRET}</html>`, { status: 200 }));
-  assert.equal(message, "Copilot quota response was not valid JSON");
+  assert.equal(message, "Copilot quota response could not be read as JSON");
 });

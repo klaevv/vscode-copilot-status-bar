@@ -29,9 +29,12 @@ async function fetchQuotaSnapshot(githubAccessToken: string): Promise<QuotaSnaps
     await res.body?.cancel().catch(() => undefined);
     throw new Error(`Copilot quota request failed: ${describeQuotaFailure(res.status)}`);
   }
-  const body: unknown = await res.json().catch(() => {
-    throw new Error("Copilot quota response was not valid JSON");
-  });
+  let body: unknown;
+  try {
+    body = await res.json();
+  } catch {
+    throw new Error("Copilot quota response could not be read as JSON");
+  }
   return parseCopilotUserResponse(body);
 }
 

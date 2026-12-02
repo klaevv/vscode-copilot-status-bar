@@ -4,13 +4,16 @@ const test = require("node:test");
 
 // The plan name comes from GitHub. Rendered as Markdown, a link or image in it
 // would show in the hover, and an image would make its own network request.
-test("the tooltip writes the remote plan name as literal text", (t) => {
-  const markdown = [];
-  const text = [];
-  class MarkdownString {
-    appendMarkdown(value) { markdown.push(value); return this; }
-    appendText(value) { text.push(value); return this; }
-  }
+// This fake follows VS Code: appendText escapes Markdown syntax, appendMarkdown
+// does not. It checks what the tooltip asks VS Code to render, not VS Code's own
+// escaping.
+class MarkdownString {
+  constructor() { this.value = ""; }
+  appendMarkdown(value) { this.value += value; return this; }
+  appendText(value) { this.value += value.replace(/[\\`*_{}[\]()#+\-.!<>|~$]/g, "\\$&"); return this; }
+}
+
+function renderTooltip(t, planName) {
   const item = { show() {}, dispose() {} };
   const vscode = {
     MarkdownString,
@@ -22,10 +25,10 @@ test("the tooltip writes the remote plan name as literal text", (t) => {
   const stub = t.mock.method(Module, "_load", function (request, ...rest) {
     return request === "vscode" ? vscode : load.call(this, request, ...rest);
   });
+  delete require.cache[require.resolve("../out/statusBar.js")];
   const { StatusBar } = require("../out/statusBar.js");
   stub.mock.restore();
 
-  const planName = "![x](https://example.com/a.png) [link](https://example.com)";
   new StatusBar().update({
     kind: "ok",
     stale: false,
@@ -42,8 +45,11 @@ test("the tooltip writes the remote plan name as literal text", (t) => {
       capturedAt: new Date(0),
     },
   }, "Used", null);
+  return item.tooltip.value;
+}
 
-  assert.ok(item.tooltip instanceof MarkdownString);
-  assert.ok(text.includes(planName), "the plan name is appended as text");
-  for (const value of markdown) assert.doesNotMatch(value, /example\.com/, "the plan name reached appendMarkdown");
+test("the tooltip renders the remote plan name as literal text", (t) => {
+  const value = renderTooltip(t, "![x](https://example.com/a.png) [link](https://example.com)");
+  assert.doesNotMatch(value, /(?<!\\)\]\(/, "a Markdown link or image survives");
+  assert.match(value, /Plan: \\!\\\[x\\\]/);
 });
