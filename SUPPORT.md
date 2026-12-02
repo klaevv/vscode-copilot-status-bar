@@ -1,17 +1,14 @@
 # Support
 
-Use the [GitHub issue tracker](https://github.com/klaevv/vscode-copilot-status-bar/issues)
-to report a bug or request a feature.
+Report a bug or request a feature through the
+[issue forms](https://github.com/klaevv/vscode-copilot-status-bar/issues/new/choose).
+Report a security problem privately instead; see [SECURITY.md](SECURITY.md).
 
-Before filing an issue:
+Before filing a bug, run **Copilot Status Bar: Refresh**, then **Copilot Status
+Bar: Show Log**, and copy the error lines into the form.
 
-1. Run **Copilot Status Bar: Refresh**.
-2. Open **Copilot Status Bar: Show Log** and copy the non-sensitive error text.
-3. Include your VS Code version, extension version, operating system, and the
-   steps needed to reproduce the problem.
-
-Do not include GitHub access tokens, cookies, email addresses, or other account
-credentials in an issue.
+Never include GitHub access tokens, cookies, or chat session logs in an issue.
+Chat logs contain your conversations.
 
 ## Known service dependency
 

@@ -1,0 +1,51 @@
+# Contributing
+
+Bug reports, fixes, and focused improvements are welcome. This extension stays
+small on purpose, so read this before starting on anything large.
+
+## Before you start
+
+- **Security problems** go through private reporting. See [SECURITY.md](SECURITY.md).
+- **Bugs and feature requests** go through the
+  [issue forms](https://github.com/klaevv/vscode-copilot-status-bar/issues/new/choose).
+- **Larger changes** start with an issue, so we can agree on the approach
+  before you write code. Anything under "Boundary changes" in
+  [ARCHITECTURE.md](ARCHITECTURE.md#boundary-changes), such as a new network
+  host, a runtime dependency, or telemetry, needs the maintainer's agreement
+  first.
+
+## Set up
+
+Use Node.js 22.12 or later; [`.nvmrc`](.nvmrc) names the version CI uses. On an
+older Node, npm skips the linter's binary and `npm run lint` fails with "Cannot
+find native binding".
+
+```sh
+npm ci --ignore-scripts  # install scripts stay off, as in CI
+npm run check            # lint, type-check, tests, and coverage floors
+```
+
+Press `F5` to launch an Extension Development Host. `npm run package` builds an
+installable `.vsix`.
+
+## Making a change
+
+- [ARCHITECTURE.md](ARCHITECTURE.md) says where code and tests belong. Logic that
+  can be a pure function goes in the core, with a test.
+- `npm run check` must pass; the
+  [Verification](ARCHITECTURE.md#verification) section says what it covers and
+  which changes need a regression test. Fix lint findings in code.
+- Update the README and ARCHITECTURE.md when behaviour or what the extension
+  reads or sends changes, and add a line under **Unreleased** in
+  [CHANGELOG.md](CHANGELOG.md) for anything a user would notice.
+
+## Pull requests
+
+- Keep one topic per pull request and fill in the template.
+- CI runs on Linux, macOS, and Windows, and must pass on all three.
+- The maintainer reviews and merges.
+- Coding agents follow [AGENTS.md](AGENTS.md). Whoever opens the pull request is
+  responsible for its contents, however it was written.
+
+By contributing, you agree that your contribution is licensed under the
+[MIT License](LICENSE).

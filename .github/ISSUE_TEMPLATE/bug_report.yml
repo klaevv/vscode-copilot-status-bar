@@ -1,0 +1,49 @@
+name: Bug report
+description: Something shows the wrong value or does not work.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Never paste a GitHub token, cookie, or chat session log here: chat logs contain your conversations. For a security problem, use [private reporting](https://github.com/klaevv/vscode-copilot-status-bar/security/advisories/new) instead.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you saw, what you expected, and the steps to reproduce it.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log output
+      description: >-
+        Run **Copilot Status Bar: Refresh**, then **Copilot Status Bar: Show Log**, and paste the error lines.
+      render: text
+  - type: input
+    id: extension-version
+    attributes:
+      label: Extension version
+    validations:
+      required: true
+  - type: input
+    id: vscode-version
+    attributes:
+      label: VS Code version
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+    validations:
+      required: true
+  - type: dropdown
+    id: context-usage
+    attributes:
+      label: Is the experimental context usage setting on?
+      options:
+        - "No"
+        - "Yes"
+    validations:
+      required: true
