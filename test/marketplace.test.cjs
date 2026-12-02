@@ -73,7 +73,7 @@ test("the Marketplace README and changelog drop every context-usage block and ke
   const read = (name) => withoutContextBlocks(fs.readFileSync(path.join(root, name), "utf8"));
   const files = [
     { name: "README.md", kept: ["## Settings", "## Privacy and security", "## Commands"] },
-    { name: "CHANGELOG.md", kept: ["## Unreleased", "## 1.0.0"] },
+    { name: "CHANGELOG.md", kept: ["## 1.1.0", "## 1.0.0"] },
   ];
   for (const { name, kept } of files) {
     const published = read(name);
@@ -89,6 +89,8 @@ test("context-usage blocks must be balanced", () => {
   assert.equal(withoutContextBlocks(`a\n${start}\nb\n${end}\nc`), "a\nc");
   assert.equal(withoutContextBlocks(`a\r\n\r\n${start}\r\nb\r\n${end}\r\n\r\nc`), "a\n\nc");
   assert.equal(withoutContextBlocks("no blocks"), "no blocks");
+  assert.equal(withoutContextBlocks(`## Unreleased\n\n${start}\n- x\n${end}\n\n## 1.1.0\n\n- y`), "## 1.1.0\n\n- y");
+  assert.equal(withoutContextBlocks("## Unreleased\n\n- kept\n\n## 1.1.0"), "## Unreleased\n\n- kept\n\n## 1.1.0");
   for (const [readme, message] of [
     [`${start}\nb`, /not closed/],
     [`${end}\nb`, /without opening/],
