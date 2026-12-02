@@ -40,5 +40,7 @@ Stop and get the maintainer's agreement before any of these, then update this fi
 
 ## Verification
 
-- `npm run check` compiles under strict TypeScript and runs the Node tests with synthetic responses and fixed timestamps. Changes to parsing, formatting, or refresh decisions get a regression test there.
+- `npm run check` lints, compiles under strict TypeScript, and runs the Node tests with synthetic responses and fixed timestamps. Changes to parsing, formatting, or refresh decisions get a regression test there.
+- Lint is [oxlint](.oxlintrc.json) with type information: its correctness rules, plus errors for `eval`, `new Function`, and promises that are dropped, misused, or awaited when they are not promises. Warnings fail the check too. Filesystem and network confinement are enforced by the architecture test, not the linter.
+- The check also fails if coverage of `out/` and `.claude/` falls below the line, branch, and function floors in the `coverage` script in `package.json`. Raise a floor when coverage rises; lowering one needs the maintainer's agreement.
 - For host behavior (commands, status bar states, auth and config events), run the Extension Development Host (F5) and report what you exercised.

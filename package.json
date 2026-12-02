@@ -93,7 +93,10 @@
     "watch": "tsc -watch -p ./",
     "pretest": "npm run compile",
     "test": "node --test",
-    "check": "npm test",
+    "lint": "oxlint --type-aware --deny-warnings --report-unused-disable-directives",
+    "precoverage": "npm run compile",
+    "coverage": "node --test --experimental-test-coverage --test-coverage-include=\"out/**\" --test-coverage-include=\".claude/**\" --test-coverage-lines=91 --test-coverage-branches=87 --test-coverage-functions=84",
+    "check": "npm run lint && npm run coverage",
     "vscode:prepublish": "npm run compile",
     "package": "vsce package",
     "publish:marketplace": "vsce publish"
@@ -102,6 +105,8 @@
     "@types/node": "^20.11.0",
     "@types/vscode": "^1.85.0",
     "@vscode/vsce": "^3.9.2",
+    "oxlint": "1.95.0",
+    "oxlint-tsgolint": "7.0.2008",
     "typescript": "^5.4.0"
   }
 }

@@ -44,15 +44,19 @@ function restartContextPolling(context: vscode.ExtensionContext) {
 
   const readContextUsage = createContextReader(context);
   let reading = false;
-  const timerId = setInterval(poll, CONTEXT_POLL_MS);
+  const timerId = setInterval(() => void poll(), CONTEXT_POLL_MS);
   contextTimer = timerId;
   void poll();
 
   async function poll() {
     if (reading) return;
     reading = true;
-    const usage = await readContextUsage(() => contextTimer === timerId);
-    reading = false;
+    let usage: ContextUsage | null | undefined;
+    try {
+      usage = await readContextUsage(() => contextTimer === timerId);
+    } finally {
+      reading = false;
+    }
     // Drop results that arrive after polling was restarted or disabled.
     if (contextTimer !== timerId) return;
     // A failed or interrupted poll keeps the figure from the last complete one.
@@ -97,7 +101,7 @@ function tickCountdown() {
 function restartTimer() {
   if (timer) clearInterval(timer);
   const cfg = getConfig();
-  timer = setInterval(refresh, Math.max(60, cfg.refreshIntervalSeconds) * 1000);
+  timer = setInterval(() => void refresh(), Math.max(60, cfg.refreshIntervalSeconds) * 1000);
 }
 
 function restartCountdownTimer() {
