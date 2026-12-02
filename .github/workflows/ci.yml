@@ -12,8 +12,8 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  # Cancel superseded runs on pull requests only; every commit on main keeps
-  # its own result.
+  # Cancel superseded runs on pull requests only; a run on main is never
+  # cancelled once it has started.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Actions are pinned by commit SHA, with the release in a comment; Dependabot

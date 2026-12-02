@@ -5,7 +5,8 @@ const test = require("node:test");
 
 // Enforces the "Build and CI" rules in ARCHITECTURE.md, so a workflow edit
 // that loosens them fails the check instead of waiting for review. The checks
-// read YAML as lines; an unusual form fails rather than slipping through.
+// read YAML as lines: they catch accidents, not deliberate evasion such as a
+// command hidden after a " #" inside a string.
 
 const github = path.join(__dirname, "..", ".github");
 
@@ -48,12 +49,12 @@ function permissionBlocks(source) {
   const lines = source.split("\n");
   const blocks = [];
   lines.forEach((line, index) => {
-    const match = /^(\s*)permissions:\s*(\S*)\s*$/.exec(line);
+    const match = /^(\s*)["']?permissions["']?\s*:\s*(.*?)\s*$/.exec(line);
     if (!match) return;
     const scopes = {};
     for (const next of lines.slice(index + 1)) {
       if (next.trim() === "") continue;
-      const scope = /^(\s+)([\w-]+):\s*(\S+)\s*$/.exec(next);
+      const scope = /^(\s+)["']?([\w-]+)["']?\s*:\s*["']?([\w-]+)["']?\s*$/.exec(next);
       if (!scope || scope[1].length <= match[1].length) break;
       scopes[scope[2]] = scope[3];
     }
