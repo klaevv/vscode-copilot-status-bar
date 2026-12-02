@@ -27,6 +27,18 @@ function optionalNonEmptyString(value: unknown): string | undefined {
   return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
 }
 
+export function describeQuotaFailure(status: number): string {
+  const category =
+    status === 401 ? "unauthorized"
+    : status === 403 ? "forbidden"
+    : status === 404 ? "not found"
+    : status === 429 ? "rate limited"
+    : status >= 500 && status < 600 ? "server error"
+    : status >= 400 && status < 500 ? "client error"
+    : "unexpected status";
+  return `${status} ${category}`;
+}
+
 export function parseCopilotUserResponse(
   value: unknown,
   capturedAt = new Date(),

@@ -123,6 +123,8 @@ Copilot, Claude, and Codex can change without notice. See
 - Access tokens are held in memory only and are never written to disk.
 - Requests are sent only to `https://api.github.com`.
 - The extension collects no analytics or telemetry.
+- The log records only the status and a category of a failed quota request,
+  never the response body.
 - Only if you turn on `showContextUsage`, the extension reads VS Code's local
   chat session files for the current window, and Copilot agent session files in
   `~/.copilot/session-state` (shared with Copilot CLI) to find those started in

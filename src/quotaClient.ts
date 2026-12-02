@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { parseCopilotUserResponse } from "./quotaParser";
+import { describeQuotaFailure, parseCopilotUserResponse } from "./quotaParser";
 import { QuotaSnapshot } from "./types";
 
 const GITHUB_AUTH_PROVIDER_ID = "github";
@@ -15,15 +15,6 @@ export async function signIn(): Promise<vscode.AuthenticationSession | undefined
   return vscode.authentication.getSession(GITHUB_AUTH_PROVIDER_ID, GITHUB_SCOPES, { createIfNone: true });
 }
 
-// TODO(#6): log a status category instead; response bodies stay out of logs.
-async function safeBodySnippet(res: Response): Promise<string> {
-  try {
-    return (await res.text()).slice(0, 200);
-  } catch {
-    return "";
-  }
-}
-
 async function fetchQuotaSnapshot(githubAccessToken: string): Promise<QuotaSnapshot> {
   const res = await fetch(QUOTA_URL, {
     headers: {
@@ -32,10 +23,16 @@ async function fetchQuotaSnapshot(githubAccessToken: string): Promise<QuotaSnaps
       "Editor-Version": `vscode/${vscode.version}`,
     },
   });
+  // Errors reach the log, so they carry the status and a category, never body
+  // text. JSON.parse quotes the start of its input in its own errors.
   if (!res.ok) {
-    throw new Error(`Copilot quota request failed: ${res.status} ${await safeBodySnippet(res)}`);
+    await res.body?.cancel().catch(() => undefined);
+    throw new Error(`Copilot quota request failed: ${describeQuotaFailure(res.status)}`);
   }
-  return parseCopilotUserResponse(await res.json());
+  const body: unknown = await res.json().catch(() => {
+    throw new Error("Copilot quota response was not valid JSON");
+  });
+  return parseCopilotUserResponse(body);
 }
 
 // Returns null only when signed out; throws on transient fetch failures so

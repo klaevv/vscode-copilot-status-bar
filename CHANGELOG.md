@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Log a failed quota request as its status and a category, such as
+  `429 rate limited`, instead of the start of the response body (#6).
+- Show the plan name in the tooltip as plain text, so a link or image in it
+  does not render (#7).
 - Context tokens: show the figure when not signed in to GitHub or when the quota
   is unavailable, follow a symlinked `~/.claude`, `~/.copilot`, or `~/.codex`,
   read large session logs in bounded chunks, and stop re-checking sessions that
