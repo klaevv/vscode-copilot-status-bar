@@ -39,12 +39,14 @@ without notice.
 | `copilotStatusBar.refreshIntervalSeconds` | `300` | How often to re-fetch Copilot quota from GitHub. |
 | `copilotStatusBar.countdownUpdateIntervalSeconds` | `60` | How often to update the local reset countdown without making a network request. |
 | `copilotStatusBar.displayMode` | `Used` | Show the percentage of quota used (`Used`) or remaining (`Remaining`). |
-| `copilotStatusBar.showContextUsage` | `false` | Experimental: show how many tokens the latest chat reply had in context, e.g. `ctx 21.4k`. |
 
+<!-- context-usage:start -->
 ## Context tokens (experimental)
 
-Turn on `copilotStatusBar.showContextUsage` to add the size of the latest chat
-context to the status bar:
+Context usage is not in the Marketplace release yet; it is available in a
+development build (see [CONTRIBUTING.md](CONTRIBUTING.md)). Turn on
+`copilotStatusBar.showContextUsage` (off by default) to add the size of the
+latest chat context to the status bar:
 
 `Premium 42% used · ctx 21.4k · resets 3d 4h`
 
@@ -105,6 +107,7 @@ access to `/proc/self/fd`. Quota and reset countdown remain available on Windows
 and other platforms. Context usage relies on internal log formats that VS Code,
 Copilot, Claude, and Codex can change without notice. See
 [Privacy and security](#privacy-and-security) for what is read.
+<!-- context-usage:end -->
 
 ## Commands
 
@@ -125,6 +128,7 @@ Copilot, Claude, and Codex can change without notice. See
 - The extension collects no analytics or telemetry.
 - The log records a failed quota request as its status and a category, or a
   fixed message such as "could not be read as JSON", never response text.
+<!-- context-usage:start -->
 - Only if you turn on `showContextUsage`, the extension reads VS Code's local
   chat session files for the current window, and Copilot agent session files in
   `~/.copilot/session-state` (shared with Copilot CLI) to find those started in
@@ -136,6 +140,7 @@ Copilot, Claude, and Codex can change without notice. See
   Copilot and Codex session, and Claude sessions in a project directory whose
   name another folder shares. Between checks it keeps token counts, times, session file paths and
   folder paths in memory, never conversation text.
+<!-- context-usage:end -->
 - Report a vulnerability privately; see [SECURITY.md](SECURITY.md).
 
 ## Troubleshooting

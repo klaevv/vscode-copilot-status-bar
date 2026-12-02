@@ -13,5 +13,5 @@
     "typescript/await-thenable": "error",
     "typescript/require-array-sort-compare": "off"
   },
-  "ignorePatterns": ["out/**", "node_modules/**"]
+  "ignorePatterns": ["out/**", "dist/**", "node_modules/**"]
 }

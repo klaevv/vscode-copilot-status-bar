@@ -46,7 +46,7 @@ jobs:
       - name: Type-check and run unit tests
         run: npm run check
 
-      - name: Verify Marketplace package
+      - name: Build and check Marketplace package
         run: npm run package -- --out extension.vsix
 
   dependencies:

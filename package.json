@@ -22,7 +22,10 @@
   "engines": {
     "vscode": "^1.85.0"
   },
-  "categories": ["Visualization", "Other"],
+  "categories": [
+    "Visualization",
+    "Other"
+  ],
   "keywords": [
     "copilot",
     "github copilot",
@@ -31,8 +34,11 @@
     "usage",
     "status bar"
   ],
-  "main": "./out/extension.js",
-  "extensionKind": ["ui"],
+  "main": "./dist/extension.js",
+  "sideEffects": false,
+  "extensionKind": [
+    "ui"
+  ],
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": true
@@ -41,14 +47,31 @@
       "supported": true
     }
   },
-  "activationEvents": ["onStartupFinished"],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
   "contributes": {
     "commands": [
-      { "command": "copilotStatusBar.refresh", "title": "Copilot Status Bar: Refresh" },
-      { "command": "copilotStatusBar.showUsage", "title": "Copilot Status Bar: Show Usage" },
-      { "command": "copilotStatusBar.signIn", "title": "Copilot Status Bar: Sign In to GitHub" },
-      { "command": "copilotStatusBar.showLog", "title": "Copilot Status Bar: Show Log" },
-      { "command": "copilotStatusBar.setRefreshInterval", "title": "Copilot Status Bar: Set Refresh Interval" }
+      {
+        "command": "copilotStatusBar.refresh",
+        "title": "Copilot Status Bar: Refresh"
+      },
+      {
+        "command": "copilotStatusBar.showUsage",
+        "title": "Copilot Status Bar: Show Usage"
+      },
+      {
+        "command": "copilotStatusBar.signIn",
+        "title": "Copilot Status Bar: Sign In to GitHub"
+      },
+      {
+        "command": "copilotStatusBar.showLog",
+        "title": "Copilot Status Bar: Show Log"
+      },
+      {
+        "command": "copilotStatusBar.setRefreshInterval",
+        "title": "Copilot Status Bar: Set Refresh Interval"
+      }
     ],
     "configuration": {
       "title": "Copilot Status Bar",
@@ -82,7 +105,9 @@
           "type": "boolean",
           "default": false,
           "scope": "application",
-          "tags": ["experimental"],
+          "tags": [
+            "experimental"
+          ],
           "description": "Experimental: show how many tokens the latest chat reply had in context. Reads local VS Code chat, Copilot, Claude, and Codex session files, which contain your conversations."
         }
       }
@@ -90,21 +115,22 @@
   },
   "scripts": {
     "compile": "tsc -p ./",
-    "watch": "tsc -watch -p ./",
+    "build": "npm run compile && node scripts/build.cjs",
+    "watch": "node scripts/build.cjs --watch",
     "pretest": "npm run compile",
     "test": "node --test",
     "lint": "oxlint --type-aware --deny-warnings --report-unused-disable-directives",
     "precoverage": "npm run compile",
-    "coverage": "node --test --experimental-test-coverage --test-coverage-include=\"out/**\" --test-coverage-include=\".claude/**\" --test-coverage-lines=89 --test-coverage-branches=86 --test-coverage-functions=81",
+    "coverage": "node --test --experimental-test-coverage --test-coverage-include=\"out/**\" --test-coverage-include=\".claude/**\" --test-coverage-include=\"scripts/marketplace.cjs\" --test-coverage-lines=89 --test-coverage-branches=86 --test-coverage-functions=81",
     "check": "npm run lint && npm run coverage",
-    "vscode:prepublish": "npm run compile",
-    "package": "vsce package",
-    "publish:marketplace": "vsce publish"
+    "vscode:prepublish": "node -e \"console.error('Build the package with npm run package, which strips context usage.'); process.exit(1)\"",
+    "package": "node scripts/package.cjs"
   },
   "devDependencies": {
     "@types/node": "^20.11.0",
     "@types/vscode": "^1.85.0",
-    "@vscode/vsce": "^3.9.2",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "0.28.2",
     "oxlint": "1.95.0",
     "oxlint-tsgolint": "7.0.2008",
     "typescript": "^5.4.0"
