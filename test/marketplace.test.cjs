@@ -220,6 +220,7 @@ test("the package check rejects every kind of difference", () => {
     { change: { "extension/readme.md": "Turn on showContextUsage" }, expect: /readme.md contains "showContextUsage"/ },
     { change: { "extension/changelog.md": "Turn on showContextUsage" }, expect: /changelog.md contains "showContextUsage"/ },
     { change: { "extension/SUPPORT.md": "see ~/.codex" }, expect: /SUPPORT.md contains ".codex"/ },
+    { change: { "extension/readme.md": "<!--context-usage:start-->\nctx 21.4k" }, expect: /readme.md contains "context-usage:"/ },
     { change: { "extension/media/icon.png": "x".repeat(50 * 1024 + 1) }, expect: /icon.png is 51201 bytes/ },
     { change: { "extension/package.json": JSON.stringify({ version: "1.0.0", main: "./dist/extension.js" }) }, expect: /version is 1.0.0/ },
     { change: { "extension/package.json": JSON.stringify({ version: VERSION, main: "./out/extension.js" }) }, expect: /main is .\/out/ },

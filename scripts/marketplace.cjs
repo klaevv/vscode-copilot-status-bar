@@ -13,7 +13,10 @@ const CONTEXT_MODULES = ["contextParser", "contextReader", "contextSelection", "
 
 // Text that appears only in context-usage code and docs, checked in every text
 // file of the package, in case code is inlined under another module's name.
-const CONTEXT_MARKERS = [CONTEXT_SETTING, "showContextUsage", "session-state", ".claude", ".codex", "/proc/self/fd", "O_NOFOLLOW"];
+// "context-usage:" catches a block marker the stripper did not recognise.
+const CONTEXT_MARKERS = [
+  CONTEXT_SETTING, "showContextUsage", "session-state", ".claude", ".codex", "/proc/self/fd", "O_NOFOLLOW", "context-usage:",
+];
 
 // Every file in the package, as vsce names them: it lowercases the readme and
 // changelog and adds .txt to LICENSE. scripts/package.cjs stages the sources.

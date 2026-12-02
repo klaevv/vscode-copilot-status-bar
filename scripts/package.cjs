@@ -19,9 +19,10 @@ const STRIPPED = ["README.md", "CHANGELOG.md"];
 const COPIED = ["LICENSE", "SUPPORT.md", "media/icon.png"];
 
 function outPath(manifest) {
+  const joined = process.argv.find((arg) => arg.startsWith("--out="));
   const index = process.argv.indexOf("--out");
-  if (index < 0) return path.resolve(`${manifest.name}-${manifest.version}.vsix`);
-  const value = process.argv[index + 1];
+  if (!joined && index < 0) return path.resolve(`${manifest.name}-${manifest.version}.vsix`);
+  const value = joined ? joined.slice("--out=".length) : process.argv[index + 1];
   if (!value || value.startsWith("-")) throw new Error("Usage: npm run package -- [--out file.vsix]");
   return path.resolve(value);
 }
