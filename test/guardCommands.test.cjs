@@ -229,6 +229,14 @@ test("pushing a release tag is denied, since it starts the release workflow", ()
     "git push --follow-tags",
     "git push origin feature --follow-tags",
     "git push origin tag v1.2.0",
+    "git push origin 'refs/tags/*'",
+    "git push origin refs/tags/*:refs/tags/*",
   ]);
-  expectAll("allow", ["git push origin feature", "git push -u origin fix/v2-parser", "git tag -l"]);
+  expectAll("allow", [
+    "git push origin feature",
+    "git push -u origin fix/v2-parser",
+    "git push -u origin v2-parser",
+    "git push origin v1-fix",
+    "git tag -l",
+  ]);
 });

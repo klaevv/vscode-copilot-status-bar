@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 "use strict";
 
-// PreToolUse hook for coding agents: a seatbelt against publishing, merging,
-// or rewriting shared history by accident. It is not a security boundary:
+// PreToolUse hook for coding agents: a seatbelt against publishing (including
+// pushing a version tag, which starts a release), merging, or rewriting shared
+// history by accident. It is not a security boundary:
 // variables, aliases, scripts and other tools still reach git and the
 // registries. GitHub rulesets and a protected release environment are the
 // enforcement (#11). Extend it for spellings an agent uses by accident, not to
@@ -264,9 +265,11 @@ function publish(name, words) {
 
 const MAIN_BRANCHES = new Set(["main", "master"]);
 const PUSH_REWRITES = new Set(["--force", "--force-with-lease", "--force-if-includes", "--delete", "--mirror", "--all", "--prune"]);
-// Pushing a version tag starts the release workflow.
+// Pushing a version tag starts the release workflow. Any refspec under
+// refs/tags/ counts, globs included; a bare name counts when it looks like a
+// version, as the workflow's v*.*.* trigger does, so v2-parser stays a branch.
 const PUSH_TAGS = new Set(["--tags", "--follow-tags"]);
-const RELEASE_TAG = /^(refs\/tags\/)?v\d/;
+const pushesTag = (spec) => spec.includes("refs/tags/") || /^v\d+\.\d+\.\d+/.test(spec.split(":").pop());
 
 function gitPush(words, at, branch) {
   const positional = [];
@@ -285,7 +288,7 @@ function gitPush(words, at, branch) {
   }
   const refspecs = positional.slice(1);
   if (refspecs.some((spec) => spec.startsWith("+") || spec.startsWith(":"))) return "force";
-  if (refspecs.includes("tag") || refspecs.some((spec) => RELEASE_TAG.test(spec.split(":").pop()))) return "publish";
+  if (refspecs.includes("tag") || refspecs.some(pushesTag)) return "publish";
   const current = branch ?? "main"; // unknown: assume the worst
   const targets = refspecs.length > 0 ? refspecs.map((spec) => spec.split(":").pop()) : [current];
   const lands = (target) => MAIN_BRANCHES.has((target === "HEAD" ? current : target).replace(/^refs\/heads\//, ""));
