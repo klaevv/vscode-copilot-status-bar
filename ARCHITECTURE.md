@@ -14,17 +14,17 @@ The invariants hold in every change; the priorities decide the rest. Terms are i
 
 ## Priorities
 
-Modularity, then maintainability, then security, then speed ([why](docs/adr/0001-quality-priorities.md)). Logic goes in the pure core, and the shell only wires it up. Extend what exists before adding something new.
+Modularity, then maintainability, then security, then speed ([why](docs/adr/0001-quality-priorities.md)). Extend what exists before adding something new.
+
+## Modularity
+
+- **The pure core computes; the shell wires.** Write logic as a function of a snapshot and a timestamp, or of bytes handed in. The shell only connects it to VS Code, the disk, the network, and timers. The architecture test assigns every module a side.
+- **One concern, one home.** The network is reached only from `quotaClient` and the disk only from `logFiles`. A new source is an entry in `contextSources` plus a parser.
+- **No side effects at module top level**, so a release build can drop unshipped modules.
 
 ## Security
 
-### What is at stake
-
-These are security bugs, most severe first: a poll that hangs or exhausts resources; reading outside a session root; a session log polluting prototypes; conversation text leaving the process.
-
-### What is not a security bug
-
-A wrong or stale figure, metadata read through a swapped path, or a planted hardlink: these expose nothing. Weigh any fix against its complexity.
+Context-usage security bugs, most severe first: a poll that hangs or exhausts resources, a read outside a session root, prototype pollution, and conversation text leaving the process. A wrong or stale figure, metadata read through a swapped path, or a planted hardlink is not a security bug; weigh any fix for one of those against its complexity.
 
 ## Boundary changes
 
