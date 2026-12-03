@@ -135,6 +135,6 @@
     "ovsx": "1.4.0",
     "oxlint": "1.95.0",
     "oxlint-tsgolint": "7.0.2008",
-    "typescript": "^5.4.0"
+    "typescript": "^7.0.2"
   }
 }
