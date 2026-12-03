@@ -1,12 +1,5 @@
 "use strict";
 
-// Builds the Marketplace package and checks it.
-//   npm run package -- [--out file.vsix]
-// The package is assembled in a temporary folder from a release bundle, a
-// manifest without the context-usage setting, and a README and changelog
-// without their context-usage blocks, so vsce sees only what may be published.
-// Files added here must also be listed in PACKAGE_FILES in marketplace.cjs.
-
 const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -42,7 +35,6 @@ async function main() {
       fs.mkdirSync(path.dirname(path.join(stage, file)), { recursive: true });
       fs.copyFileSync(path.join(root, file), path.join(stage, file));
     }
-    // The package has no runtime dependencies, so vsce need not list them.
     const vsce = path.join(path.dirname(require.resolve("@vscode/vsce/package.json")), "vsce");
     execFileSync(process.execPath, [vsce, "package", "--no-dependencies", "--out", out], { cwd: stage, stdio: "inherit" });
   } finally {
