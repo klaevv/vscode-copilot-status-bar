@@ -16,9 +16,9 @@ small on purpose, so read this before starting on anything large.
 
 ## Set up
 
-Use Node.js 22.12 or later; [`.nvmrc`](.nvmrc) names the version CI uses. On an
-older Node, npm skips the linter's binary and `npm run lint` fails with "Cannot
-find native binding".
+Use Node.js 26, the current LTS, or later; [`.nvmrc`](.nvmrc) names the
+version CI uses. On an older Node, `npm ci` stops with an engine error
+(`EBADENGINE`), because [`.npmrc`](.npmrc) turns on `engine-strict`.
 
 ```sh
 npm ci --ignore-scripts  # install scripts stay off, as in CI

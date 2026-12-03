@@ -20,6 +20,7 @@
     "url": "https://github.com/klaevv/vscode-copilot-status-bar/issues"
   },
   "engines": {
+    "node": ">=26",
     "vscode": "^1.85.0"
   },
   "categories": [

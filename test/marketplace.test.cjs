@@ -59,6 +59,8 @@ test("the Marketplace manifest drops the context-usage setting and build-only fi
   assert.equal(published.main, "./dist/extension.js");
   assert.equal(published.scripts, undefined);
   assert.equal(published.devDependencies, undefined);
+  assert.deepEqual(published.engines, { vscode: manifest.engines.vscode });
+  assert.ok(manifest.engines.node, "input keeps engines.node");
   assert.equal(published.version, manifest.version);
   for (const marker of CONTEXT_MARKERS) assert.equal(JSON.stringify(published).includes(marker), false, marker);
   assert.ok(Object.hasOwn(manifest.contributes.configuration.properties, "copilotStatusBar.showContextUsage"), "input unchanged");

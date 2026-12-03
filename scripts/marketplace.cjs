@@ -50,6 +50,9 @@ function marketplaceManifest(manifest) {
   delete copy.scripts;
   delete copy.devDependencies;
   delete copy.sideEffects;
+  // engines.node is the Node.js that builds the package. The extension runs on
+  // VS Code's own Node.js, so publishing it would misstate a requirement.
+  delete copy.engines.node;
   copy.main = "./dist/extension.js";
   const properties = copy.contributes?.configuration?.properties;
   if (!properties || !Object.hasOwn(properties, CONTEXT_SETTING)) {
