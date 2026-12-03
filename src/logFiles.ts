@@ -92,7 +92,7 @@ export async function openSessionRoot(
   const root = await files.realpath(directory).catch(() => undefined);
   if (!root) return undefined;
 
-  const rejectLinksBelowRoot = async (file: string): Promise<void> => {
+  const requireInsideRootWithoutLinks = async (file: string): Promise<void> => {
     if (!isWithinRoot(root, file)) throw new UnverifiedLog();
     const resolved = await files.realpath(file).catch(() => undefined);
     if (resolved !== file) throw new UnverifiedLog();
@@ -102,20 +102,20 @@ export async function openSessionRoot(
     path: root,
     list: async (directory) => {
       try {
-        await rejectLinksBelowRoot(directory);
+        await requireInsideRootWithoutLinks(directory);
         return await files.list(directory);
       } catch {
         return [];
       }
     },
     stat: async (file) => {
-      await rejectLinksBelowRoot(file);
+      await requireInsideRootWithoutLinks(file);
       return files.stat(file);
     },
     readVersion: async (file, expected, consume) => {
       const sameFileGrownOrEqual = (stat: LogStat) => stat.identity === expected.identity && stat.size >= expected.size;
       throwIfInactive();
-      await rejectLinksBelowRoot(file);
+      await requireInsideRootWithoutLinks(file);
       throwIfInactive();
       const handle = await files.open(root, file).catch(() => undefined);
       if (!handle) throw new UnverifiedLog();

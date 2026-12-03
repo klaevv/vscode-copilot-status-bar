@@ -10,8 +10,8 @@ import {
   UsageParser,
 } from "./contextParser";
 
-const CODEX_DAY_FOLDERS_SCANNED = 30;
-const CODEX_DAY_FOLDERS_BETWEEN_FULL_SCANS = 2;
+const CODEX_DAY_DIRECTORIES_SCANNED = 30;
+const CODEX_DAY_DIRECTORIES_BETWEEN_FULL_SCANS = 2;
 const MAX_AGENT_LINE_BYTES = 8 * 1024 * 1024;
 const MAX_AGENT_LOG_BYTES = 512 * 1024 * 1024;
 const MAX_CHAT_LOG_BYTES = 32 * 1024 * 1024;
@@ -78,7 +78,7 @@ export function contextSources(home: string, localWindowChatDir: string | undefi
   const codex: Source = {
     root: path.join(home, ".codex", "sessions"),
     list: async (root, list, fullScan) => {
-      const wanted = fullScan ? CODEX_DAY_FOLDERS_SCANNED : CODEX_DAY_FOLDERS_BETWEEN_FULL_SCANS;
+      const wanted = fullScan ? CODEX_DAY_DIRECTORIES_SCANNED : CODEX_DAY_DIRECTORIES_BETWEEN_FULL_SCANS;
       const days: string[] = [];
       for (const year of await subdirectories(root, list)) {
         for (const month of await subdirectories(year, list)) {

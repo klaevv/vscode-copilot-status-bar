@@ -44,7 +44,7 @@ function renderTooltip(t, planName) {
   return item.tooltip.value;
 }
 
-test("the tooltip renders the remote plan name as literal text", (t) => {
+test("the tooltip escapes Markdown in the remote plan name, so no link or image can render", (t) => {
   const value = renderTooltip(t, "![x](https://example.com/a.png) [link](https://example.com)");
   assert.doesNotMatch(value, /(?<!\\)\]\(/, "a Markdown link or image survives");
   assert.match(value, /Plan: \\!\\\[x\\\]/);

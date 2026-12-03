@@ -20,11 +20,12 @@ import { ContextUsage } from "./types";
 const SESSIONS_PER_SOURCE = 3;
 const RECENT_LOGS_BETWEEN_FULL_SCANS = 2 * SESSIONS_PER_SOURCE;
 const POLLS_PER_FULL_SCAN = 12;
+const MAX_RETRY_BACKOFF_POLLS = POLLS_PER_FULL_SCAN;
 const STAT_CONCURRENCY = 8;
 // Above the longest line any source accepts (a 32 MiB chat line), so every line fits in one poll.
 const READ_BUDGET_BYTES_PER_POLL = 64 * 1024 * 1024;
 
-class FeatureTurnedOff extends Error {}
+class PollSuperseded extends Error {}
 
 interface Entry extends KnownLog {
   stat?: LogStat;
@@ -120,7 +121,7 @@ export function createContextReader(
     invalidate(entry, source);
     const failures = (entry.failures ?? 0) + 1;
     entry.failures = failures;
-    entry.retryAt = poll + Math.min(2 ** (failures - 1), POLLS_PER_FULL_SCAN);
+    entry.retryAt = poll + Math.min(2 ** (failures - 1), MAX_RETRY_BACKOFF_POLLS);
   }
 
   // Brings a source's known file sizes, times, and folders up to date. Reports
@@ -176,7 +177,7 @@ export function createContextReader(
             entry.folder = await root.readVersion(file, stat, (read) => classifyPrefix(metered(read), stat.size, classifier));
           }
         } catch (error) {
-          if (error instanceof FeatureTurnedOff) throw error;
+          if (error instanceof PollSuperseded) throw error;
           if (error instanceof UnverifiedLog) {
             deferLog(entry, source, poll);
             continue;
@@ -228,7 +229,7 @@ export function createContextReader(
         if (resume.offset > 0) return { stat, usage: resume.usage, resume, stoppedAtBudget: true };
         return previous ? { ...previous, stoppedAtBudget: true } : { stat, usage: null, resume, stoppedAtBudget: true };
       }
-      if (error instanceof FeatureTurnedOff || error instanceof UnverifiedLog) throw error;
+      if (error instanceof PollSuperseded || error instanceof UnverifiedLog) throw error;
       if (error instanceof ChangedLog) {
         invalidate(entry, source);
         throw error;
@@ -240,7 +241,7 @@ export function createContextReader(
   // null: no session reports usage. undefined: the poll failed or stopped; keep the last figure.
   return async function readContextUsage(isActive: () => boolean): Promise<ContextUsage | null | undefined> {
     const guard = () => {
-      if (!isActive()) throw new FeatureTurnedOff();
+      if (!isActive()) throw new PollSuperseded();
     };
     try {
       guard();

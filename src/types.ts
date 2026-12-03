@@ -13,7 +13,7 @@ export interface QuotaSnapshot {
 
 export interface ContextUsage {
   usedTokens: number;
-  // Milliseconds since the epoch.
+  // When the usage was recorded, in ms since the epoch; selection falls back to the file's mtime.
   at?: number;
 }
 

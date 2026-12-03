@@ -32,6 +32,7 @@ export interface Resume {
   usage: ContextUsage | null;
 }
 
+// A log rewritten in place for another folder without shrinking keeps its old classification; accepted (ARCHITECTURE.md, Security).
 export function needsClassifying(folder: LogFolder | undefined, classifiedAt: LogStat | undefined, stat: LogStat): boolean {
   if (!classifiedAt || folder === undefined) return true;
   if (classifiedAt.identity !== stat.identity || stat.size < classifiedAt.size) return true;
@@ -87,7 +88,7 @@ export async function feedLog(
   let pending: Buffer[] = [];
   let pendingBytes = 0;
 
-  function consumeUnparsed(bytes: Buffer): void {
+  function recordConsumed(bytes: Buffer): void {
     const newEdge = bytes.subarray(Math.max(0, bytes.length - REWRITE_CHECK_BYTES));
     const oldEdge = edge.subarray(Math.max(0, edge.length + newEdge.length - REWRITE_CHECK_BYTES));
     edge = Buffer.concat([oldEdge, newEdge]);
@@ -98,12 +99,12 @@ export async function feedLog(
   function feed(bytes: Buffer): void {
     guard();
     resume.usage = resume.parser.feed(bytes.toString("utf8"));
-    consumeUnparsed(bytes);
+    recordConsumed(bytes);
   }
 
   function skipLongLine(bytes: Buffer): void {
-    for (const piece of pending) consumeUnparsed(piece);
-    consumeUnparsed(bytes);
+    for (const piece of pending) recordConsumed(piece);
+    recordConsumed(bytes);
     pending = [];
     pendingBytes = 0;
   }
@@ -127,7 +128,7 @@ export async function feedLog(
     if (resume.skippingLongLine || pendingBytes > 0) {
       const newline = bytes.indexOf(NEWLINE);
       if (newline === -1) {
-        if (resume.skippingLongLine) consumeUnparsed(bytes);
+        if (resume.skippingLongLine) recordConsumed(bytes);
         else holdIncompleteLine(bytes);
         continue;
       }
