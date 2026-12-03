@@ -8,7 +8,6 @@ const {
   readResumeEdge,
 } = require("../out/sessionLog.js");
 
-// sessionLog is pure: bytes come from an in-memory reader, never a file.
 function memoryReader(text) {
   const bytes = Buffer.from(text);
   const reads = [];
@@ -19,7 +18,6 @@ function memoryReader(text) {
   return { bytes, read, reads };
 }
 
-// A parser that records every piece it is fed.
 function recorder() {
   const pieces = [];
   return { pieces, parser: { feed: (lines) => (pieces.push(lines), { usedTokens: pieces.length }) } };
@@ -89,7 +87,6 @@ test("resume state keeps a digest and checks the full boundary after a short app
 test("classification reads a prefix and stops at the last complete line", async () => {
   const { bytes, read, reads } = memoryReader(`first\n${"y".repeat(20 * 1024)}`);
   const seen = [];
-  // Folder keys follow the platform's path rules.
   const folder = process.platform === "win32" ? "c:\\work\\app" : "/work/app";
   assert.equal(await classifyPrefix(read, bytes.length, (prefix) => (seen.push(prefix), folder)), folder);
   assert.deepEqual(seen, ["first\n"]);
@@ -108,7 +105,6 @@ test("a classification holds while the same file only grows", () => {
   assert.equal(needsClassifying("/work/app", at, stat(50)), true);
   assert.equal(needsClassifying("/work/app", at, stat(200, "1:2")), true);
   assert.equal(needsClassifying(undefined, at, stat(100)), true);
-  // An unsettled log is tried again as it grows.
   assert.equal(needsClassifying(null, at, stat(200)), true);
   assert.equal(needsClassifying(null, at, at), false);
 });

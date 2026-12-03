@@ -3,9 +3,6 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
-// Enforces the module boundaries in ARCHITECTURE.md, so a new import that
-// crosses one fails the check instead of waiting for review.
-
 const src = path.join(__dirname, "..", "src");
 const modules = Object.fromEntries(
   fs.readdirSync(src)
@@ -24,8 +21,7 @@ const PURE = [
   "types",
 ];
 const SHELL = ["contextReader", "extension", "logFiles", "quotaClient", "statusBar"];
-// Computation only: no editor, disk, network, process, or clock-driven I/O.
-const PURE_BUILTINS = new Set(["node:path", "node:crypto", "node:timers/promises"]);
+const COMPUTATION_ONLY_BUILTINS = new Set(["node:path", "node:crypto", "node:timers/promises"]);
 
 function imports(source) {
   const pattern = /(?:\bfrom\s*|\bimport\s*|\brequire\s*\(\s*|\bimport\s*\(\s*)["']([^"']+)["']/g;
@@ -42,7 +38,7 @@ test("pure core modules import only computation builtins and other core modules"
       if (specifier.startsWith("./")) {
         assert.ok(PURE.includes(specifier.slice(2)), `${name} imports shell module ${specifier}`);
       } else {
-        assert.ok(PURE_BUILTINS.has(specifier), `${name} imports ${specifier}`);
+        assert.ok(COMPUTATION_ONLY_BUILTINS.has(specifier), `${name} imports ${specifier}`);
       }
     }
   }
@@ -54,7 +50,6 @@ test("only logFiles touches the filesystem", () => {
     for (const specifier of imports(source)) {
       assert.ok(!/^(node:)?fs(\/|$)/.test(specifier), `${name} imports ${specifier}`);
     }
-    // VS Code's own file APIs would bypass the containment checks too.
     assert.doesNotMatch(source, /workspace\.fs\b|openTextDocument/, `${name} reads files through VS Code`);
   }
 });

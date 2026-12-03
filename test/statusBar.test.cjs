@@ -2,12 +2,7 @@ const assert = require("node:assert/strict");
 const Module = require("node:module");
 const test = require("node:test");
 
-// The plan name comes from GitHub. Rendered as Markdown, a link or image in it
-// would show in the hover, and an image would make its own network request.
-// This fake follows VS Code: appendText escapes Markdown syntax, appendMarkdown
-// does not. It checks what the tooltip asks VS Code to render, not VS Code's own
-// escaping. A bare URL is left as is by appendText too; it can render as a link
-// but never as an image.
+// Mirrors VS Code: appendText escapes Markdown syntax, appendMarkdown does not.
 class MarkdownString {
   constructor() { this.value = ""; }
   appendMarkdown(value) { this.value += value; return this; }

@@ -19,8 +19,6 @@ const {
 const root = path.join(__dirname, "..");
 const manifest = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
 
-// ---- What context usage is ------------------------------------------------
-
 function localImports(name) {
   const source = fs.readFileSync(path.join(root, "src", `${name}.ts`), "utf8");
   return [...source.matchAll(/\bfrom\s*["']\.\/(\w+)["']/g)].map((match) => match[1]);
@@ -50,8 +48,6 @@ test("the context-usage module list is everything only context usage reaches", (
   const context = [...reachable(["extension"])].filter((name) => name !== "extension" && !quota.has(name));
   assert.deepEqual(context.sort(), [...CONTEXT_MODULES].sort());
 });
-
-// ---- Manifest and README --------------------------------------------------
 
 test("the Marketplace manifest drops the context-usage setting and build-only fields", () => {
   const published = marketplaceManifest(manifest);
@@ -102,8 +98,6 @@ test("context-usage blocks must be balanced", () => {
     [`${start}\n${start}\n${end}`, /opened twice/],
   ]) assert.throws(() => withoutContextBlocks(readme), message);
 });
-
-// ---- Bundles ---------------------------------------------------------------
 
 async function built(release) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bundle-test-"));
@@ -161,9 +155,6 @@ test("the release bundle activates, registers its commands, and never reads the 
   assert.equal(settings.includes("showContextUsage"), false);
 });
 
-// ---- The .vsix check -------------------------------------------------------
-
-// A minimal zip writer: the first entry deflated, the rest stored.
 function zip(files) {
   const locals = [];
   const central = [];

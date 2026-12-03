@@ -3,13 +3,6 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
-// The extension runs in the host's runtime: the oldest supported VS Code
-// (engines.vscode) and the Node.js it ships (the esbuild target). The type
-// packages and tsconfig's target and lib describe that floor, so code that
-// uses an API missing from it fails to compile instead of failing on an old
-// host. Raise them together with engines.vscode, which is a boundary change
-// (ARCHITECTURE.md).
-
 const root = path.join(__dirname, "..");
 const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
 const manifest = JSON.parse(read("package.json"));
@@ -17,8 +10,7 @@ const lock = JSON.parse(read("package-lock.json"));
 const tsconfig = JSON.parse(read("tsconfig.json")).compilerOptions;
 const buildScript = read("scripts/build.cjs");
 
-// The newest ECMAScript edition each Node.js major implements in full.
-const ES_EDITION = { 18: "ES2022" };
+const ES_EDITION_BY_NODE_MAJOR = { 18: "ES2022" };
 
 function locked(name) {
   const entry = lock.packages[`node_modules/${name}`];
@@ -45,8 +37,8 @@ test("@types/node stays on the Node.js major the bundle targets", () => {
 });
 
 test("tsconfig targets the ECMAScript edition of the Node.js the bundle targets", () => {
-  const edition = ES_EDITION[nodeTarget];
-  assert.ok(edition, `add node${nodeTarget}'s ECMAScript edition to ES_EDITION`);
+  const edition = ES_EDITION_BY_NODE_MAJOR[nodeTarget];
+  assert.ok(edition, `add node${nodeTarget}'s ECMAScript edition to ES_EDITION_BY_NODE_MAJOR`);
   assert.equal(tsconfig.target, edition);
   assert.deepEqual(tsconfig.lib, [edition]);
 });

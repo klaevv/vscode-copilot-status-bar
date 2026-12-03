@@ -3,10 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
-// Enforces the "CI runs with least privilege" invariant in ARCHITECTURE.md, so a workflow edit
-// that loosens them fails the check instead of waiting for review. The checks
-// read YAML as lines: they catch accidents, not deliberate evasion such as a
-// command hidden after a " #" inside a string.
+// Reads YAML as lines: catches accidents, not deliberate evasion such as a command after " #" in a string.
 
 const github = path.join(__dirname, "..", ".github");
 
@@ -17,8 +14,6 @@ function yamlFiles(dir) {
     .map((entry) => path.join(entry.parentPath, entry.name));
 }
 
-// Drops comments and joins continued shell lines. A Windows checkout has
-// CRLF line endings.
 function code(text) {
   return text
     .replace(/\r\n/g, "\n")
@@ -32,7 +27,6 @@ const read = (file) => code(fs.readFileSync(file, "utf8"));
 const workflows = yamlFiles(path.join(github, "workflows")).map((file) => [path.basename(file), read(file)]);
 const actionFiles = [...workflows, ...yamlFiles(path.join(github, "actions")).map((file) => [file, read(file)])];
 
-// The scopes each job may write with, by workflow, on trusted triggers only.
 const WRITABLE = {
   "codeql.yml": { analyze: ["security-events"] },
   "release.yml": { attest: ["id-token", "attestations"], publish: ["id-token"], "github-release": ["contents"] },
@@ -40,8 +34,6 @@ const WRITABLE = {
   "triage-reminder.yml": { remind: ["issues"] },
 };
 
-// Each rule returns its problems in one file's code, so the rules themselves
-// can be tested on samples below.
 function unpinnedActions(source) {
   return [...source.matchAll(/["']?\buses["']?\s*:\s*["']?([^\s"'},]+)/g)]
     .map(([, ref]) => ref)
@@ -61,11 +53,10 @@ function permissionBlocks(source) {
       if (!scope || scope[1].length <= match[1].length) break;
       scopes.push([scope[2], scope[3]]);
     }
-    // The job is the nearest key above with less indentation.
-    const owner = lines.slice(0, index).reverse()
+    const enclosingJob = lines.slice(0, index).reverse()
       .map((above) => /^(\s*)["']?([\w-]+)["']?\s*:/.exec(above))
       .find((key) => key && key[1].length < match[1].length);
-    blocks.push({ topLevel: match[1] === "", job: owner?.[2], value: match[2], scopes });
+    blocks.push({ topLevel: match[1] === "", job: enclosingJob?.[2], value: match[2], scopes });
   });
   return blocks;
 }
@@ -85,16 +76,13 @@ function permissionProblems(source, writable) {
   return problems;
 }
 
-// Events anyone can cause whose runs still get the repository's own token,
-// unlike pull_request from a fork.
+// Unlike pull_request from a fork, these runs get the repository's own token.
 const UNTRUSTED_TRIGGERS = new Set([
   "pull_request_target", "workflow_run", "issues", "issue_comment",
   "discussion", "discussion_comment", "fork", "watch", "gollum",
 ]);
 
-// Every word in the `on:` section, up to the next top-level key. Taking words
-// instead of parsing YAML errs towards rejecting: any layout of the section
-// is read, and a branch named like a trigger is flagged too.
+// Words, not parsed YAML: errs towards rejecting, so a branch named like a trigger is flagged too.
 function triggerWords(source) {
   const lines = source.split("\n");
   const key = (name) => new RegExp(`^["']?${name}["']?\\s*:`);
@@ -105,7 +93,6 @@ function triggerWords(source) {
   return section.match(/[\w-]+/g) ?? [];
 }
 
-// A workflow that can write must not run on input outsiders control.
 function untrustedWriteTriggers(source) {
   const writes = permissionBlocks(source)
     .some(({ value, scopes }) => value === "write-all" || scopes.some(([, access]) => access === "write"));
@@ -134,7 +121,6 @@ test("npm installs in workflows run without install scripts", () => {
   for (const [name, source] of actionFiles) assert.deepEqual(installsWithScripts(source), [], name);
 });
 
-// Forms that once slipped past these rules, or nearly did.
 const SHA = "3d3c42e5aac5ba805825da76410c181273ba90b1";
 const TOP = "permissions:\n  contents: read\n";
 const JOB = (block) => `${TOP}jobs:\n  a:\n    ${block}\n    steps: []\n`;
@@ -172,7 +158,6 @@ test("the permissions rule rejects write scopes outside the allowlist in every f
     JOB("permissions:\n      contents: read\n      security-events: write"),
     JOB("permissions:\n      security-events: write # uploads results"),
   ]) assert.deepEqual(permissionProblems(code(source), { a: ["security-events"] }), [], source);
-  // Each job writes only the scopes listed for it.
   assert.notDeepEqual(permissionProblems(code(JOB("permissions:\n      security-events: write")), {}), []);
   assert.notDeepEqual(permissionProblems(code(JOB("permissions:\n      contents: write")), { a: ["security-events"] }), []);
   assert.notDeepEqual(permissionProblems(code(JOB("permissions:\n      contents: write")), { b: ["contents"] }), []);
