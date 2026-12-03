@@ -1,9 +1,5 @@
 import { ContextUsage } from "./types";
 
-// Parses session logs into context usage. Each format is internal to the tool
-// that writes it and may change; anything unrecognized yields null instead of a
-// guess.
-
 type JsonObject = Record<string, unknown>;
 
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
@@ -25,7 +21,8 @@ function arrayIndex(key: string): number {
   return Number.isSafeInteger(index) && index >= 0 && String(index) === key ? index : Infinity;
 }
 
-// Log entries: 0 = initial state, 1 = set, 2 = append (after truncating to `i`), 3 = delete.
+const ChatEdit = { Initial: 0, Set: 1, Append: 2, Delete: 3 } as const;
+
 function applyEntry(state: JsonObject, entry: JsonObject): void {
   const path = entry.k;
   if (!Array.isArray(path) || path.length === 0) return;
@@ -42,7 +39,7 @@ function applyEntry(state: JsonObject, entry: JsonObject): void {
 
   if (Array.isArray(target)) {
     if (last === "length") {
-      if (entry.kind === 1 && typeof entry.v === "number" && Number.isSafeInteger(entry.v) &&
+      if (entry.kind === ChatEdit.Set && typeof entry.v === "number" && Number.isSafeInteger(entry.v) &&
           entry.v >= 0 && entry.v < target.length) {
         target.length = entry.v;
       }
@@ -51,26 +48,24 @@ function applyEntry(state: JsonObject, entry: JsonObject): void {
     if (arrayIndex(last) > target.length) return;
   }
 
-  if (entry.kind === 1) {
+  if (entry.kind === ChatEdit.Set) {
     target[last] = entry.v;
-  } else if (entry.kind === 2) {
+  } else if (entry.kind === ChatEdit.Append) {
     const list: unknown[] = Array.isArray(target[last]) ? target[last] : [];
-    // Truncation only ever shortens; a fractional or huge index is ignored.
-    const length = entry.i;
-    if (Number.isSafeInteger(length) && (length as number) >= 0 && (length as number) < list.length) {
-      list.length = length as number;
+    const truncateTo = entry.i;
+    if (Number.isSafeInteger(truncateTo) && (truncateTo as number) >= 0 && (truncateTo as number) < list.length) {
+      list.length = truncateTo as number;
     }
     if (Array.isArray(entry.v)) {
       for (const item of entry.v) list.push(item);
     }
     target[last] = list;
-  } else if (entry.kind === 3) {
+  } else if (entry.kind === ChatEdit.Delete) {
     delete target[last];
   }
 }
 
-// Copies `value` keeping only the listed fields; nested objects are kept (even
-// if empty) so later edits along these paths still apply.
+// Nested objects are kept even when empty, so later edits along their paths still apply.
 type Shape = { [key: string]: Shape | true };
 
 function project(value: unknown, shape: Shape): unknown {
@@ -84,8 +79,6 @@ function project(value: unknown, shape: Shape): unknown {
   return kept;
 }
 
-// What `chatUsage` reads from each request. Everything else, including the
-// conversation text, is dropped after each read so it is not held in memory.
 const REQUEST_SHAPE: Shape = {
   promptTokens: true,
   lastCallCompletionTokens: true,
@@ -103,30 +96,23 @@ export function keepTokenFields(state: JsonObject | null): JsonObject | null {
     : {};
 }
 
-// Applies `log` on top of `state`, which is updated in place.
 function replay(log: string, state: JsonObject | null): JsonObject | null {
   for (const line of log.split("\n")) {
-    let entry: unknown;
-    try {
-      entry = JSON.parse(line);
-    } catch {
-      continue; // blank or partially written line
-    }
-    if (!isObject(entry)) continue;
-    if (entry.kind === 0) {
+    const entry = parseLine(line);
+    if (!entry) continue;
+    if (entry.kind === ChatEdit.Initial) {
       state = isObject(entry.v) ? entry.v : null;
     } else if (state) {
       try {
         applyEntry(state, entry);
       } catch {
-        // one odd entry must not lose the rest of the session
+        continue; // one odd entry must not lose the rest of the session
       }
     }
   }
   return state;
 }
 
-// Returns the usage of the latest request that reported tokens, or null.
 function chatUsage(state: JsonObject | null): ContextUsage | null {
   const requests = state?.requests;
   if (!Array.isArray(requests)) return null;
@@ -144,7 +130,8 @@ function chatUsage(state: JsonObject | null): ContextUsage | null {
     const usedTokens =
       count(child(reported, "currentTokens")) ??
       (promptTokens === undefined ? undefined : promptTokens + outputTokens);
-    if (!usedTokens) continue; // zeroed placeholders before the reply
+    const placeholderBeforeReply = !usedTokens;
+    if (placeholderBeforeReply) continue;
 
     const at = count(child(child(request, "modelState"), "completedAt")) ?? count(child(request, "timestamp"));
     return { usedTokens, ...(at === undefined ? {} : { at }) };
@@ -156,13 +143,10 @@ export function parseChatSessionLog(log: string): ContextUsage | null {
   return chatUsage(replay(log, null));
 }
 
-// Reads a log a piece at a time: each `feed` gets the complete lines appended
-// since the last one and returns the usage of the whole log so far.
 export interface UsageParser {
-  feed(lines: string): ContextUsage | null;
+  feed(appendedLines: string): ContextUsage | null;
 }
 
-// A VS Code chat session log is a series of edits, so the replayed state is kept between pieces.
 export function createChatSessionParser(): UsageParser {
   let state: JsonObject | null = null;
   return {
@@ -173,7 +157,6 @@ export function createChatSessionParser(): UsageParser {
   };
 }
 
-// For logs whose latest usage entry wins, a piece without one keeps the last.
 function lastEntryWins(parse: (log: string) => ContextUsage | null): () => UsageParser {
   return () => {
     let usage: ContextUsage | null = null;
@@ -186,7 +169,7 @@ function parseLine(line: string): JsonObject | null {
     const value: unknown = JSON.parse(line);
     return isObject(value) ? value : null;
   } catch {
-    return null; // blank or partially written line
+    return null;
   }
 }
 
@@ -195,7 +178,6 @@ function timestamp(entry: JsonObject): { at?: number } {
   return Number.isFinite(at) ? { at } : {};
 }
 
-// The working directory an agent session was started in.
 export function parseAgentSessionCwd(log: string): string | null {
   const end = log.indexOf("\n");
   const first = parseLine(end === -1 ? log : log.slice(0, end));
@@ -204,9 +186,7 @@ export function parseAgentSessionCwd(log: string): string | null {
   return typeof cwd === "string" && cwd.length > 0 ? cwd : null;
 }
 
-// Each model call records its token usage; the latest main-agent call is the
-// current context. Subagents have their own context, and side calls such as
-// title generation carry no prompt limit.
+// Subagents have their own context; side calls such as title generation carry no prompt limit.
 export function parseAgentSessionLog(log: string): ContextUsage | null {
   let usage: ContextUsage | null = null;
   for (const line of log.split("\n")) {
@@ -227,8 +207,6 @@ export function parseAgentSessionLog(log: string): ContextUsage | null {
 // the Claude Code extension share the directory under other entrypoints.
 const CLAUDE_AGENT_ENTRYPOINT = "sdk-ts";
 
-// The working directory of a Claude agent session; false for other Claude
-// clients, or null if the log cannot be classified yet.
 export function parseClaudeSessionCwd(log: string): string | false | null {
   for (const line of log.split("\n")) {
     const entry = parseLine(line);
@@ -239,8 +217,6 @@ export function parseClaudeSessionCwd(log: string): string | false | null {
   return null;
 }
 
-// Context is everything the latest main-agent call sent and received, including
-// cached input. VS Code's widget leaves cached tokens out, so the two differ.
 export function parseClaudeSessionLog(log: string): ContextUsage | null {
   let usage: ContextUsage | null = null;
   for (const line of log.split("\n")) {
@@ -253,7 +229,8 @@ export function parseClaudeSessionLog(log: string): ContextUsage | null {
       "cache_read_input_tokens",
       "output_tokens",
     ].reduce((sum, key) => sum + (count(child(tokens, key)) ?? 0), 0);
-    if (usedTokens === 0) continue; // synthetic messages report no usage
+    const syntheticMessage = usedTokens === 0;
+    if (syntheticMessage) continue;
     usage = { ...timestamp(entry), usedTokens };
   }
   return usage;
@@ -262,8 +239,6 @@ export function parseClaudeSessionLog(log: string): ContextUsage | null {
 // VS Code's Codex agent; the Codex CLI and extension use other originators.
 const CODEX_AGENT_ORIGINATOR = "vscode_agent_host";
 
-// The working directory of a Codex agent session; false for other Codex clients
-// and subagents, or null if the log cannot be classified yet.
 export function parseCodexSessionCwd(log: string): string | false | null {
   const end = log.indexOf("\n");
   const first = parseLine(end === -1 ? log : log.slice(0, end));
@@ -274,7 +249,6 @@ export function parseCodexSessionCwd(log: string): string | false | null {
   return originator === CODEX_AGENT_ORIGINATOR && !subagent && typeof cwd === "string" && cwd ? cwd : false;
 }
 
-// Codex logs the token usage of each model call.
 export function parseCodexSessionLog(log: string): ContextUsage | null {
   let usage: ContextUsage | null = null;
   for (const line of log.split("\n")) {
