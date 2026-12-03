@@ -2,37 +2,31 @@
 
 ## Unreleased
 
-- Ship the extension as one bundled file, and shrink the package from 1.1 MB
-  to under 50 KB with a smaller icon.
+<!-- context-usage:start -->
+- Experimental, off by default, and left out of the Marketplace package until
+  it is ready: show how many tokens the latest Copilot, Claude, or Codex chat
+  reply had in context. Available in a development build with
+  `copilotStatusBar.showContextUsage` turned on. It reads local session logs,
+  which contain your conversations; see the README.
+<!-- context-usage:end -->
+
+## 1.1.0
+
+- Choose whether the status bar shows the percentage of premium requests used
+  or remaining with `copilotStatusBar.displayMode`. The 75% and 90% warnings
+  follow usage in either mode (#3).
 - Log a failed quota request as its status and a category, such as
   `429 rate limited`, instead of the start of the response body, and log a
   response that is not JSON without quoting it (#6).
 - Show the plan name in the tooltip as plain text, so a link or image in it
   does not render (#7).
-<!-- context-usage:start -->
-- Context tokens: show the figure when not signed in to GitHub or when the quota
-  is unavailable, follow a symlinked `~/.claude`, `~/.copilot`, or `~/.codex`,
-  read large session logs in bounded chunks, and stop re-checking sessions that
-  have no log every 5 seconds.
-- Context tokens: keep the last figure while a session is being written or a
-  check fails, instead of blanking it or briefly showing an older session's.
-- Context tokens: skip an agent log line longer than 8 MiB instead of the whole
-  session. VS Code chat logs accept lines up to their 32 MiB size limit.
-- Context tokens: keep only token counts from VS Code chat logs in memory, and
-  read at most 64 MiB of session logs per check, so a large backlog is caught up
-  over the next checks instead of in one burst.
-- Context tokens: retry a session log that failed to open, for example when too
-  many files are open, instead of hiding that session until its log changes.
-<!-- context-usage:end -->
-
-<!-- context-usage:start -->
-## 1.1.0
-
-- Experimental, off by default: show how many tokens the latest Copilot, Claude,
-  or Codex chat reply had in context. Turn on
-  `copilotStatusBar.showContextUsage`. This reads local session logs, which
-  contain your conversations; see the README for details. Tested on macOS only.
-<!-- context-usage:end -->
+- Ship the extension as one bundled file, and shrink the package from 1.1 MB
+  to under 50 KB with a smaller icon.
+- Releases are now built and published by GitHub Actions, with a build
+  provenance attestation and a checksum on each GitHub release; see
+  [Checking a release](https://github.com/klaevv/vscode-copilot-status-bar/blob/main/RELEASING.md#checking-a-release).
+  Report vulnerabilities privately; see
+  [SECURITY.md](https://github.com/klaevv/vscode-copilot-status-bar/blob/main/SECURITY.md).
 
 ## 1.0.0
 
