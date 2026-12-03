@@ -33,11 +33,6 @@ const workflows = yamlFiles(path.join(github, "workflows")).map((file) => [path.
 const actionFiles = [...workflows, ...yamlFiles(path.join(github, "actions")).map((file) => [file, read(file)])];
 
 // The scopes each job may write with, by workflow, on trusted triggers only.
-// Extending this is a boundary change; give the reason beside the entry.
-// codeql, scorecard: security-events uploads scan results. scorecard: id-token
-// signs and publishes its results to OpenSSF. triage-reminder: issues opens the
-// weekly reminder. release: id-token and attestations attest the package and
-// publish with OIDC; contents creates the GitHub release.
 const WRITABLE = {
   "codeql.yml": { analyze: ["security-events"] },
   "release.yml": { attest: ["id-token", "attestations"], publish: ["id-token"], "github-release": ["contents"] },

@@ -8,12 +8,6 @@ import { ChangedLog, LogStat, ReadBytes } from "./sessionLog";
 // `SessionRoot`, which lists, stats, and reads only regular files that resolve
 // inside one session root, without following a link out of it or blocking on a
 // special file. Keep every filesystem safeguard here.
-//
-// No link is followed below a session root: each path must already be
-// canonical, and the open itself refuses links (O_NOFOLLOW_ANY on macOS; on
-// Linux the descriptor's path is checked through /proc/self/fd). Hardlinks are
-// not detected; planting one needs write access to the user's own tool
-// directories.
 
 interface OpenLog {
   stat(): Promise<LogStat>;

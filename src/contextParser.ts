@@ -6,8 +6,6 @@ import { ContextUsage } from "./types";
 
 type JsonObject = Record<string, unknown>;
 
-// A replayed log names the keys it sets, so these are refused: a crafted log
-// must not reach an object's prototype (ARCHITECTURE.md, "What is at stake").
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 function isObject(value: unknown): value is JsonObject {

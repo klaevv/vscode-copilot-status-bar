@@ -7,8 +7,8 @@ Report a security problem privately instead; see [SECURITY.md](SECURITY.md).
 Before filing a bug, run **Copilot Status Bar: Refresh**, then **Copilot Status
 Bar: Show Log**, and copy the error lines into the form.
 
-Never include GitHub access tokens, cookies, or chat session logs in an issue.
-Chat logs contain your conversations.
+Never include GitHub access tokens, cookies, or session logs in an issue.
+Session logs contain your conversations.
 
 ## Known service dependency
 

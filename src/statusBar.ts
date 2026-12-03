@@ -2,9 +2,6 @@ import * as vscode from "vscode";
 import { formatContextUsage, formatResetDate, formatQuotaUsage, resetText } from "./quotaFormatting";
 import { ContextUsage, DisplayMode, QuotaSnapshot, QuotaViewState } from "./types";
 
-// Renders the view state into the status bar item, tooltip, and quick pick.
-// Remote strings are appended as literal text.
-
 const STATUS_BAR_PRIORITY = 100;
 const WARNING_THRESHOLD = 75;
 const ERROR_THRESHOLD = 90;

@@ -41,7 +41,7 @@ without notice.
 | `copilotStatusBar.displayMode` | `Used` | Show the percentage of quota used (`Used`) or remaining (`Remaining`). |
 
 <!-- context-usage:start -->
-## Context tokens (experimental)
+## Context usage (experimental)
 
 Context usage is not in the Marketplace release yet; it is available in a
 development build (see [CONTRIBUTING.md](CONTRIBUTING.md)). Turn on

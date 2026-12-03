@@ -53,8 +53,8 @@ extension keeps. In scope:
 Out of scope:
 
 - GitHub changing or withdrawing the undocumented quota endpoint
-- the cases listed under "What is not a security bug" in
-  [ARCHITECTURE.md](ARCHITECTURE.md#what-is-not-a-security-bug), such as a context figure
-  from the wrong session; report those as bugs
+- the cases listed under
+  [What is not a security bug](ARCHITECTURE.md#what-is-not-a-security-bug),
+  such as a context figure from the wrong session; report those as bugs
 - vulnerabilities in VS Code, GitHub, Copilot, Claude, or Codex themselves;
   report those to their vendors

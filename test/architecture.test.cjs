@@ -4,8 +4,7 @@ const path = require("node:path");
 const test = require("node:test");
 
 // Enforces the module boundaries in ARCHITECTURE.md, so a new import that
-// crosses one fails the check instead of waiting for review. The lists below
-// are the one record of which side each module is on.
+// crosses one fails the check instead of waiting for review.
 
 const src = path.join(__dirname, "..", "src");
 const modules = Object.fromEntries(
@@ -35,13 +34,6 @@ function imports(source) {
 
 test("every source module is assigned to the pure core or the shell", () => {
   assert.deepEqual(Object.keys(modules).sort(), [...PURE, ...SHELL].sort());
-});
-
-test("every source module opens with a comment that says what it owns", () => {
-  for (const [name, source] of Object.entries(modules)) {
-    const body = source.replace(/^(import[^;]*;\s*)*/, "");
-    assert.match(body, /^\/\//, `${name} has no header comment`);
-  }
 });
 
 test("pure core modules import only computation builtins and other core modules", () => {

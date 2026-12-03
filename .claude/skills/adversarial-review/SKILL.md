@@ -42,6 +42,6 @@ Every reviewer and verifier:
 
 ## Reviewer lenses
 
-- **Security**: an attacker who controls a session log, a workspace folder name, a GitHub response, or a pull request to this repo. Hunt reads outside the session directories, conversation text leaving the process, hangs and memory or CPU exhaustion, prototype pollution, settings a workspace can flip, new network egress, and supply-chain changes.
+- **Security**: an attacker who controls a session log, a workspace folder name, a GitHub response, or a pull request to this repo. Hunt reads outside the session roots, conversation text leaving the process, hangs and memory or CPU exhaustion, prototype pollution, settings a workspace can flip, new network egress, and supply-chain changes.
 - **Correctness**: hunt wrong output under edge cases: incremental reads, chunk and UTF-8 boundaries, timing and selection, state left behind when a setting changes, races between timers, render regressions in the existing quota features, and tests that pass without testing their claim.
 - **Outside maintainer**: reading cold and deciding whether to maintain this for years. Hunt docs that disagree with the code (quote both sides), trust claims that overreach, code that needs the PR history to understand, and tests pinned to implementation.

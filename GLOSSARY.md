@@ -63,7 +63,7 @@ One model response; its context size is the figure context usage shows.
 _Avoid_: turn, message, call
 
 **Session log**:
-A file in which an AI tool records one chat session.
+A file in which an AI tool records one chat session, named by its source: a VS Code chat session log, a Codex session log.
 _Avoid_: chat log, session file, transcript
 
 **Source**:
@@ -81,7 +81,7 @@ _Avoid_: refresh, scan
 ## Architecture
 
 **Pure core**:
-Modules that compute from data handed in and touch no editor, disk, network, or clock.
+Modules that compute from data handed in and do no I/O: no editor, disk, or network, and the current time only as a default a caller can override.
 _Avoid_: domain layer, utils
 
 **Shell**:
