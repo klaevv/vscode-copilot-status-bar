@@ -21,6 +21,7 @@ function options({ release, outfile = path.join(root, "dist", "extension.js") })
     platform: "node",
     format: "cjs",
     // The Node.js in the oldest supported VS Code (engines.vscode ^1.85).
+    // tsconfig.json's target and lib follow it (test/runtimeFloor.test.cjs).
     target: "node18",
     external: ["vscode"],
     define: { CONTEXT_USAGE_BUILD: String(!release) },

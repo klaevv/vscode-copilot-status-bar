@@ -19,6 +19,16 @@ updates:
       dev-dependencies:
         dependency-type: development
         update-types: [minor, patch]
+    # The type packages describe the oldest supported host: engines.vscode and
+    # the Node.js it ships. They move with an engines.vscode bump, a boundary
+    # change in ARCHITECTURE.md, not with each upstream release.
+    # test/runtimeFloor.test.cjs fails if they drift. Patch updates, and
+    # @types/node minors within the same major, still come through.
+    ignore:
+      - dependency-name: "@types/vscode"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     commit-message:
       prefix: "chore(deps)"
 
