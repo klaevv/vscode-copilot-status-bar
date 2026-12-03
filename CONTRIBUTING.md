@@ -25,6 +25,13 @@ npm ci --ignore-scripts  # install scripts stay off, as in CI
 npm run check            # lint, type-check, tests, and coverage floors
 ```
 
+Use VS Code's bundled TypeScript for editor features. `typescript.tsdk`
+expects the legacy `tsserver.js`, which the TypeScript 7 npm package omits.
+If `typescript.tsdk` points to `node_modules/typescript/lib`, clear that setting
+and select **Use VS Code's Version** with **TypeScript: Select TypeScript Version**.
+Editor diagnostics may differ from the workspace compiler. Use `npm run check`
+to verify what CI will check.
+
 Press `F5` to launch an Extension Development Host with a development build,
 which includes the experimental context usage. `npm run package` builds and
 checks the Marketplace `.vsix`, which leaves it out; see
@@ -37,6 +44,9 @@ checks the Marketplace `.vsix`, which leaves it out; see
 - `npm run check` must pass; the
   [Verification](ARCHITECTURE.md#verification) section says what it covers and
   which changes need a regression test. Fix lint findings in code.
+- The TypeScript caret range allows new minor releases. Dependabot includes
+  them in its grouped `dev-dependencies` PRs, where `npm run check` can catch
+  stricter compiler checks.
 - Update the README and ARCHITECTURE.md when behaviour or what the extension
   reads or sends changes, and add a line under **Unreleased** in
   [CHANGELOG.md](CHANGELOG.md) for anything a user would notice.
