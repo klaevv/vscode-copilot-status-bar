@@ -1,7 +1,5 @@
 import { ContextUsage, DisplayMode, QuotaSnapshot } from "./types";
 
-// The text shown for a snapshot or context usage at a given time.
-
 export function percentUsed(percentRemaining: number): number {
   if (!Number.isFinite(percentRemaining)) return 0;
   return Math.round(Math.min(100, Math.max(0, 100 - percentRemaining)));

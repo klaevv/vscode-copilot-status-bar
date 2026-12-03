@@ -1,9 +1,6 @@
 import { percentUsed } from "./quotaFormatting";
 import { QuotaSnapshot } from "./types";
 
-// Turns the untrusted quota response into a snapshot. Upstream field names stop
-// here; everything downstream works with QuotaSnapshot.
-
 type JsonObject = Record<string, unknown>;
 
 function isObject(value: unknown): value is JsonObject {

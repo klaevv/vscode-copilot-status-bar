@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A refresh or countdown interval setting that is not a number, or is larger
+  than a day, no longer makes the timer fire about every millisecond.
 - The **Show Usage** command is now **Show Quota**, and settings and tooltips
   use the same words for the quota throughout.
 

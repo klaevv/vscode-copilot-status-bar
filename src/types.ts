@@ -1,5 +1,3 @@
-// Shared data shapes of the pure core.
-
 export interface QuotaSnapshot {
   planName: string;
   entitlement: number;

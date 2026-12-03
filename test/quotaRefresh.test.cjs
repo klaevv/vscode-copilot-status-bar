@@ -53,3 +53,15 @@ test("a refresh without a session clears the cached snapshot and shows sign-in",
   assert.deepEqual(next, { kind: "signedOut" });
   assert.deepEqual(nextQuotaViewState(next, { kind: "error" }), { kind: "unavailable" });
 });
+
+test("an interval setting a workspace sets to a non-number or a huge value falls back to a safe interval", () => {
+  const { intervalMs } = require("../out/quotaRefresh.js");
+  const refresh = { minSeconds: 60, defaultSeconds: 300 };
+  assert.equal(intervalMs(120, refresh), 120_000);
+  assert.equal(intervalMs(5, refresh), 60_000);
+  assert.equal(intervalMs("abc", refresh), 300_000);
+  assert.equal(intervalMs(Number.NaN, refresh), 300_000);
+  assert.equal(intervalMs(null, refresh), 300_000);
+  assert.equal(intervalMs(3_000_000, refresh), 86_400_000);
+  assert.equal(intervalMs(Number.POSITIVE_INFINITY, refresh), 300_000);
+});

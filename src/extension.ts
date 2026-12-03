@@ -2,11 +2,9 @@ import * as vscode from "vscode";
 import { createContextReader } from "./contextReader";
 import { supportsContextUsage } from "./logFiles";
 import { readLatestQuota, signIn } from "./quotaClient";
-import { nextQuotaViewState } from "./quotaRefresh";
+import { intervalMs, nextQuotaViewState } from "./quotaRefresh";
 import { createUsageQuickPickItems, StatusBar } from "./statusBar";
 import { ContextUsage, DisplayMode, QuotaViewState } from "./types";
-
-// Activation and wiring: commands, settings, timers, and the last snapshot.
 
 let timer: NodeJS.Timeout | undefined;
 let countdownTimer: NodeJS.Timeout | undefined;
@@ -26,11 +24,14 @@ const CONTEXT_POLL_MS = 5000;
 declare const CONTEXT_USAGE_BUILD: boolean | undefined;
 const output = vscode.window.createOutputChannel("Copilot Status Bar");
 
+const REFRESH_INTERVAL = { minSeconds: 60, defaultSeconds: 300 };
+const COUNTDOWN_INTERVAL = { minSeconds: 15, defaultSeconds: 60 };
+
 function getConfig() {
   const c = vscode.workspace.getConfiguration("copilotStatusBar");
   return {
-    refreshIntervalSeconds: c.get<number>("refreshIntervalSeconds", 300),
-    countdownUpdateIntervalSeconds: c.get<number>("countdownUpdateIntervalSeconds", 60),
+    refreshIntervalSeconds: c.get<unknown>("refreshIntervalSeconds", 300),
+    countdownUpdateIntervalSeconds: c.get<unknown>("countdownUpdateIntervalSeconds", 60),
   };
 }
 
@@ -111,13 +112,13 @@ function tickCountdown() {
 function restartTimer() {
   if (timer) clearInterval(timer);
   const cfg = getConfig();
-  timer = setInterval(() => void refresh(), Math.max(60, cfg.refreshIntervalSeconds) * 1000);
+  timer = setInterval(() => void refresh(), intervalMs(cfg.refreshIntervalSeconds, REFRESH_INTERVAL));
 }
 
 function restartCountdownTimer() {
   if (countdownTimer) clearInterval(countdownTimer);
   const cfg = getConfig();
-  countdownTimer = setInterval(tickCountdown, Math.max(15, cfg.countdownUpdateIntervalSeconds) * 1000);
+  countdownTimer = setInterval(tickCountdown, intervalMs(cfg.countdownUpdateIntervalSeconds, COUNTDOWN_INTERVAL));
 }
 
 async function showUsage() {
@@ -160,7 +161,7 @@ async function setRefreshInterval() {
       })),
       { label: "Custom…", description: undefined, seconds: undefined },
     ],
-    { title: "Copilot Status Bar: Refresh Interval", placeHolder: "How often to re-fetch Copilot quota from GitHub" },
+    { title: "Copilot Status Bar: Refresh Interval", placeHolder: "How often to refresh the Copilot quota from GitHub" },
   );
   if (!picked) return;
 
