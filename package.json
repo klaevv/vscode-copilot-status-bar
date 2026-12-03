@@ -128,8 +128,8 @@
     "package": "node scripts/package.cjs"
   },
   "devDependencies": {
-    "@types/node": "^20.11.0",
-    "@types/vscode": "^1.85.0",
+    "@types/node": "^18.19.130",
+    "@types/vscode": "~1.85.0",
     "@vscode/vsce": "^4.1.1",
     "esbuild": "0.28.2",
     "ovsx": "1.4.0",
