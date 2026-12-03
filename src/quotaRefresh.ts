@@ -1,9 +1,8 @@
 import { QuotaSnapshot, QuotaViewState } from "./types";
 
-type QuotaRefreshResult =
-  | { kind: "ok"; snapshot: QuotaSnapshot }
-  | { kind: "signedOut" }
-  | { kind: "error" };
+export type SignedOutOrSnapshot = { kind: "ok"; snapshot: QuotaSnapshot } | { kind: "signedOut" };
+
+type QuotaRefreshResult = SignedOutOrSnapshot | { kind: "error" };
 
 export function nextQuotaViewState(previous: QuotaViewState, result: QuotaRefreshResult): QuotaViewState {
   switch (result.kind) {

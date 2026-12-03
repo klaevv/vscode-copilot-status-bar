@@ -41,7 +41,7 @@ test("local context renders before the first quota refresh settles", async (t) =
   await setImmediate();
   assert.deepEqual(updates, [{ state: { kind: "unavailable" }, usage: contextUsage }]);
 
-  settleQuota(null);
+  settleQuota({ kind: "signedOut" });
   await setImmediate();
   assert.deepEqual(updates.at(-1), { state: { kind: "signedOut" }, usage: contextUsage });
 });

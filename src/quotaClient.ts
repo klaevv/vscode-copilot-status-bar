@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
 import { describeQuotaFailure, parseCopilotUserResponse } from "./quotaParser";
+import { SignedOutOrSnapshot } from "./quotaRefresh";
 import { QuotaSnapshot } from "./types";
 
 const GITHUB_AUTH_PROVIDER_ID = "github";
@@ -23,8 +24,6 @@ async function fetchQuotaSnapshot(githubAccessToken: string): Promise<QuotaSnaps
       "Editor-Version": `vscode/${vscode.version}`,
     },
   });
-  // Errors reach the log, so they carry the status and a category, never body
-  // text. JSON.parse quotes the start of its input in its own errors.
   if (!res.ok) {
     await res.body?.cancel().catch(() => undefined);
     throw new Error(`Copilot quota request failed: ${describeQuotaFailure(res.status)}`);
@@ -38,10 +37,8 @@ async function fetchQuotaSnapshot(githubAccessToken: string): Promise<QuotaSnaps
   return parseCopilotUserResponse(body);
 }
 
-// Returns null only when signed out; throws on transient fetch failures so
-// callers can distinguish "no session" from "temporary error" and keep stale data.
-export async function readLatestQuota(): Promise<QuotaSnapshot | null> {
+export async function readLatestQuota(): Promise<SignedOutOrSnapshot> {
   const session = await getSilentGitHubSession();
-  if (!session) return null;
-  return fetchQuotaSnapshot(session.accessToken);
+  if (!session) return { kind: "signedOut" };
+  return { kind: "ok", snapshot: await fetchQuotaSnapshot(session.accessToken) };
 }
