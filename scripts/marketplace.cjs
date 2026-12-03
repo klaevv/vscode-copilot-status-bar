@@ -52,7 +52,7 @@ function marketplaceManifest(manifest) {
   delete copy.sideEffects;
   // engines.node is the Node.js that builds the package. The extension runs on
   // VS Code's own Node.js, so publishing it would misstate a requirement.
-  delete copy.engines.node;
+  delete copy.engines?.node;
   copy.main = "./dist/extension.js";
   const properties = copy.contributes?.configuration?.properties;
   if (!properties || !Object.hasOwn(properties, CONTEXT_SETTING)) {
@@ -150,6 +150,7 @@ function vsixProblems(vsix, { version }) {
     if (manifest.version !== version) problems.push(`version is ${manifest.version}, expected ${version}`);
     if (manifest.main !== "./dist/extension.js") problems.push(`main is ${manifest.main}`);
     if (manifest.scripts) problems.push("manifest has scripts");
+    if (manifest.engines?.node) problems.push("manifest has engines.node");
   }
   return problems;
 }

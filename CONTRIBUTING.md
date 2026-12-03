@@ -16,9 +16,11 @@ small on purpose, so read this before starting on anything large.
 
 ## Set up
 
-Use Node.js 26, the current LTS, or later; [`.nvmrc`](.nvmrc) names the
-version CI uses. On an older Node, `npm ci` stops with an engine error
-(`EBADENGINE`), because [`.npmrc`](.npmrc) turns on `engine-strict`.
+Use Node.js 26 or later; [`.nvmrc`](.nvmrc) names the version CI uses. The
+tools themselves need only 22.12, but the project develops and tests on one
+LTS line, so `engines.node` in package.json asks for it. On an older Node,
+`npm ci` stops with an engine error (`EBADENGINE`), because
+[`.npmrc`](.npmrc) turns on `engine-strict`.
 
 ```sh
 npm ci --ignore-scripts  # install scripts stay off, as in CI
