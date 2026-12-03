@@ -232,6 +232,7 @@ test("the package check rejects every kind of difference", () => {
     { change: { "extension/package.json": JSON.stringify({ version: "1.0.0", main: "./dist/extension.js" }) }, expect: /version is 1.0.0/ },
     { change: { "extension/package.json": JSON.stringify({ version: VERSION, main: "./out/extension.js" }) }, expect: /main is .\/out/ },
     { change: { "extension/package.json": JSON.stringify({ version: VERSION, main: "./dist/extension.js", scripts: {} }) }, expect: /has scripts/ },
+    { change: { "extension/package.json": JSON.stringify({ version: VERSION, main: "./dist/extension.js", engines: { node: ">=26" } }) }, expect: /has engines.node/ },
     { change: { "extension/package.json": "{" }, expect: /not JSON/ },
   ];
   for (const { change, expect } of cases) {
