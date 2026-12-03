@@ -1,5 +1,8 @@
 import { QuotaSnapshot, QuotaViewState } from "./types";
 
+// What the status bar shows after a refresh: a failure keeps the last snapshot
+// and marks it stale.
+
 type QuotaRefreshResult =
   | { kind: "ok"; snapshot: QuotaSnapshot }
   | { kind: "signedOut" }

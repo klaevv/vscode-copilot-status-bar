@@ -12,7 +12,7 @@ Reviewers try to break the change; a verifier tries to break the findings. Only 
 Classify every finding:
 
 1. **Supply chain and release integrity**: CI, workflows, dependencies, scripts, packaging, publishing.
-2. **Local data handling**: tokens, chat logs, what is read, kept, logged or sent, and whether README or ARCHITECTURE claims about it are true.
+2. **Local data handling**: tokens, session logs, what is read, kept, logged or sent, and whether README or ARCHITECTURE claims about it are true.
 3. **Robustness** against hostile, corrupt or huge input: hangs, memory, CPU.
 4. **Ordinary bugs**: wrong output, broken behaviour.
 5. **Maintainability**: naming, structure, docs drift, test quality.

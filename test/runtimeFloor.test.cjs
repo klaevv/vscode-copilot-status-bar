@@ -7,8 +7,9 @@ const test = require("node:test");
 // (engines.vscode) and the Node.js it ships (the esbuild target). The type
 // packages and tsconfig's target and lib describe that floor, so code that
 // uses an API missing from it fails to compile instead of failing on an old
-// host. Raise them together with engines.vscode, which is a boundary change
-// (ARCHITECTURE.md).
+// host. The guard is by major only: an API added in a later Node.js minor, or a
+// change in an existing API's behaviour, still gets through. Raise them
+// together with engines.vscode, which is a boundary change (ARCHITECTURE.md).
 
 const root = path.join(__dirname, "..");
 const read = (file) => fs.readFileSync(path.join(root, file), "utf8");

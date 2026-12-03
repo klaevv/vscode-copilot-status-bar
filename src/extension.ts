@@ -6,6 +6,8 @@ import { nextQuotaViewState } from "./quotaRefresh";
 import { createUsageQuickPickItems, StatusBar } from "./statusBar";
 import { ContextUsage, DisplayMode, QuotaViewState } from "./types";
 
+// Activation and wiring: commands, settings, timers, and the last snapshot.
+
 let timer: NodeJS.Timeout | undefined;
 let countdownTimer: NodeJS.Timeout | undefined;
 let statusBar: StatusBar | undefined;
@@ -37,7 +39,7 @@ function readDisplayMode(): DisplayMode {
   return mode === "Remaining" ? "Remaining" : "Used";
 }
 
-// Opt-in: polls local chat logs only while the setting is on. No network call.
+// Opt-in: polls local session logs only while the setting is on. No network call.
 function restartContextPolling(context: vscode.ExtensionContext) {
   if (contextTimer) clearInterval(contextTimer);
   contextTimer = undefined;
@@ -121,12 +123,12 @@ function restartCountdownTimer() {
 async function showUsage() {
   if (quotaViewState.kind !== "ok") {
     await vscode.window.showInformationMessage(
-      "No Copilot quota data yet. Sign in to GitHub and refresh to populate usage.",
+      "No Copilot quota yet. Sign in to GitHub and refresh.",
     );
     return;
   }
   const picked = await vscode.window.showQuickPick(createUsageQuickPickItems(quotaViewState.snapshot, displayMode), {
-    title: "Copilot Usage",
+    title: "Copilot Quota",
     placeHolder: "Premium request quota",
   });
   if (picked?.action === "setRefreshInterval") {

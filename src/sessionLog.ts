@@ -90,7 +90,7 @@ function edgeDigest(bytes: Buffer): string {
 }
 
 // Reads the boundary for a resume only if it still matches the saved digest. A VS
-// Code chat log can be rewritten in place (e.g. compacted) and then grow past
+// Code chat session log can be rewritten in place (e.g. compacted) and then grow past
 // the old size; these bytes then differ and the log is read from the start.
 export async function readResumeEdge(read: ReadBytes, resume: Resume): Promise<Buffer | undefined> {
   const { edge, offset } = resume;

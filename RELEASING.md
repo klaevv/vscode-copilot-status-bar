@@ -7,6 +7,10 @@ approves the run in the protected `release` environment. Both stores take a
 short-lived OIDC credential from that workflow, so after the first release no
 publishing token is stored.
 
+vsce and ovsx run with those credentials, so their locked dependencies are part
+of what is trusted. `vsce publish --packagePath` uploads whatever it is given:
+publish only a `.vsix` that `npm run package` built and checked.
+
 Whoever can push a `v*.*.*` tag chooses the commit, and so the workflow file,
 that runs. The tag ruleset below is what stops anyone else; the build job's
 check that the tag is on `main` only catches mistakes.

@@ -25,7 +25,7 @@ const MAX_CHAT_LOG_BYTES = 32 * 1024 * 1024;
 export type ListDirectory = (directory: string) => Promise<string[]>;
 
 export interface Source {
-  // The session directory. No log may resolve outside it.
+  // The session root. No log may resolve outside it.
   root?: string;
   // Candidate log files; on a partial scan, a source may list only its newest.
   list(root: string, list: ListDirectory, fullScan: boolean, workspaceFolders: ReadonlySet<string>): Promise<string[]>;

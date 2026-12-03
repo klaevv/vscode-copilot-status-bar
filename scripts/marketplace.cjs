@@ -33,7 +33,13 @@ const PACKAGE_FILES = [
   "extension/readme.md",
 ];
 
-// Ceilings, not targets: they hold the size baseline in ARCHITECTURE.md.
+// Tripwires, not targets (ARCHITECTURE.md, Speed). Baseline when bundling began:
+// the package was 1.09 MB unbundled, almost all of it a 1 MB icon, loading 13
+// files; the first bundled package was 49 KB (16 KB bundle, 37 KB icon), and
+// loading and activating it under a stubbed vscode took about 0.7 ms against
+// 5.1 ms unbundled (median of 15 runs on a developer Mac, measured once).
+// The ceilings sit at about twice those sizes; raise one only with a reason in
+// the pull request.
 const LIMITS = {
   "extension/media/icon.png": 50 * 1024,
   "extension/dist/extension.js": 32 * 1024,

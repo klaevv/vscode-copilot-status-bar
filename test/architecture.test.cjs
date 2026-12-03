@@ -4,7 +4,8 @@ const path = require("node:path");
 const test = require("node:test");
 
 // Enforces the module boundaries in ARCHITECTURE.md, so a new import that
-// crosses one fails the check instead of waiting for review.
+// crosses one fails the check instead of waiting for review. The lists below
+// are the one record of which side each module is on.
 
 const src = path.join(__dirname, "..", "src");
 const modules = Object.fromEntries(
@@ -36,15 +37,11 @@ test("every source module is assigned to the pure core or the shell", () => {
   assert.deepEqual(Object.keys(modules).sort(), [...PURE, ...SHELL].sort());
 });
 
-test("ARCHITECTURE.md lists the same pure core and shell modules", () => {
-  const doc = fs.readFileSync(path.join(__dirname, "..", "ARCHITECTURE.md"), "utf8");
-  const listed = (label) => {
-    const bullet = doc.split("\n").find((line) => line.startsWith(`- **${label}**`));
-    assert.ok(bullet, `ARCHITECTURE.md has a "${label}" bullet`);
-    return [...bullet.matchAll(/\]\(src\/(\w+)\.ts\)/g)].map((match) => match[1]).sort();
-  };
-  assert.deepEqual(listed("Pure core"), [...PURE].sort());
-  assert.deepEqual(listed("Shell"), [...SHELL].sort());
+test("every source module opens with a comment that says what it owns", () => {
+  for (const [name, source] of Object.entries(modules)) {
+    const body = source.replace(/^(import[^;]*;\s*)*/, "");
+    assert.match(body, /^\/\//, `${name} has no header comment`);
+  }
 });
 
 test("pure core modules import only computation builtins and other core modules", () => {

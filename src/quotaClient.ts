@@ -2,6 +2,9 @@ import * as vscode from "vscode";
 import { describeQuotaFailure, parseCopilotUserResponse } from "./quotaParser";
 import { QuotaSnapshot } from "./types";
 
+// The one egress: GitHub auth and the quota request. The token stays in this
+// module and goes only to QUOTA_URL.
+
 const GITHUB_AUTH_PROVIDER_ID = "github";
 const GITHUB_SCOPES = ["user:email"];
 const QUOTA_URL = "https://api.github.com/copilot_internal/user";

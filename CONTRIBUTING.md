@@ -27,6 +27,12 @@ npm ci --ignore-scripts  # install scripts stay off, as in CI
 npm run check            # lint, type-check, tests, and coverage floors
 ```
 
+The workspace compiler is TypeScript 7, whose native binary comes from an
+optional `@typescript/typescript-<os>-<cpu>` package. It includes no `@types`
+packages by default, so `tsconfig.json` names `node` in `types`. CI checks
+every installed package against its lockfile hash and, on Linux, runs
+`npm audit signatures` to verify registry signatures and attestations.
+
 Use VS Code's bundled TypeScript for editor features. `typescript.tsdk`
 expects the legacy `tsserver.js`, which the TypeScript 7 npm package omits.
 If `typescript.tsdk` points to `node_modules/typescript/lib`, clear that setting
@@ -37,12 +43,14 @@ to verify what CI will check.
 Press `F5` to launch an Extension Development Host with a development build,
 which includes the experimental context usage. `npm run package` builds and
 checks the Marketplace `.vsix`, which leaves it out; see
-[Build and package](ARCHITECTURE.md#build-and-package).
+the [invariants](ARCHITECTURE.md#invariants).
 
 ## Making a change
 
-- [ARCHITECTURE.md](ARCHITECTURE.md) says where code and tests belong. Logic that
-  can be a pure function goes in the core, with a test.
+- [ARCHITECTURE.md](ARCHITECTURE.md) gives the invariants every change keeps
+  and the priorities that decide the rest. Logic that can be a pure function
+  goes in the pure core, with a test. [GLOSSARY.md](GLOSSARY.md) has the terms
+  to use in code, docs, and user-facing text.
 - `npm run check` must pass; the
   [Verification](ARCHITECTURE.md#verification) section says what it covers and
   which changes need a regression test. Fix lint findings in code.

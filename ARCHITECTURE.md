@@ -1,57 +1,82 @@
 # Copilot Status Bar architecture
 
-Shows Copilot premium-request quota and its reset countdown in the VS Code status bar. The plugin stays small by holding three lines: a **pure core** separate from the VS Code shell, **one egress** to GitHub, and **boundary changes** that go through the maintainer. These rules describe the target design; where code still deviates, a `TODO(#issue)` comment marks the spot.
+Shows the Copilot quota and its reset countdown in the VS Code status bar. The invariants below hold in every change; inside them, the priorities decide. Terms are defined in [GLOSSARY.md](GLOSSARY.md). Where code still deviates from this design, a `TODO(#issue)` comment marks the spot; leave one when you knowingly add a deviation.
 
-## Pure core and shell
+## Invariants
 
-- **Pure core** — [`quotaParser.ts`](src/quotaParser.ts), [`quotaFormatting.ts`](src/quotaFormatting.ts), [`quotaRefresh.ts`](src/quotaRefresh.ts), [`contextParser.ts`](src/contextParser.ts), [`contextSelection.ts`](src/contextSelection.ts), [`contextSources.ts`](src/contextSources.ts), [`sessionLog.ts`](src/sessionLog.ts), [`types.ts`](src/types.ts): data in, data out. They import neither `vscode` nor any I/O module; the unit tests load them under plain Node, and [`test/architecture.test.cjs`](test/architecture.test.cjs) fails `npm run check` on a forbidden import. Put new logic here whenever it can be written as a function of a snapshot and a timestamp, or of bytes handed in by a reader.
-- **Shell** — [`extension.ts`](src/extension.ts) (activation, commands, settings, timers, the last snapshot), [`quotaClient.ts`](src/quotaClient.ts) (auth and the quota request), [`logFiles.ts`](src/logFiles.ts) (all disk access for context usage), [`contextReader.ts`](src/contextReader.ts) (the context poll and its caches), [`statusBar.ts`](src/statusBar.ts) (rendering). Shell code is wiring around core functions. Every module is listed in the architecture test, so a new one must be placed on one side.
-- **Context usage** is layered so each concern has one home: `contextSources` says where each tool keeps logs, `logFiles` opens them, `sessionLog` turns bytes into a parser feed and decides when a log must be read again, `contextParser` turns lines into a token count, `contextSelection` picks which logs to check and which reply wins, and `contextReader` keeps the state between polls.
-- Upstream JSON field names stop at the parser; everything downstream works with `QuotaSnapshot`.
+Each one holds in every change. Changing one is a boundary change.
 
-## One egress
+1. **One egress.** The only network call is the refresh: an authenticated GET from `quotaClient` to `api.github.com/copilot_internal/user`, an undocumented endpoint whose shape may change. The token comes from VS Code's GitHub provider with the `user:email` scope, stays inside `quotaClient`, and goes only to that endpoint; background lookups are silent and only the sign-in command prompts. *Why:* one path out is one place to audit. *Enforced by:* [`test/architecture.test.cjs`](test/architecture.test.cjs).
+2. **Nothing persisted.** Snapshots, context usage, and every cache live in memory, so a new session starts empty. *Why:* nothing stored is nothing to leak or migrate.
+3. **Untrusted input is validated where it enters.** `quotaParser` validates GitHub responses, and upstream field names stop there: everything downstream works with the snapshot. Remote strings render as literal text (`MarkdownString.appendText`, or escape before `appendMarkdown`). Settings are clamped in code, since `minimum` in `package.json` only warns. The extension reads no workspace files, which is why it declares untrusted- and virtual-workspace support. *Why:* the endpoint is undocumented, and a workspace may be hostile.
+4. **Session logs yield token counts and nothing else.** They are read only while the application-scoped `showContextUsage` setting is on (so a workspace cannot turn it on), only through `logFiles`, and only below each source's session root. Parsers return only context usage, and nothing from a session log is logged, stored, or sent. *Why:* session logs hold conversations. *Enforced by:* the architecture test and the parser tests.
+5. **Logs record a status and a category.** Diagnostics hold the HTTP status and an error category. Tokens, headers, response bodies, and session-log content stay out of logs and test fixtures.
+6. **CI runs with least privilege.** Actions are pinned by commit SHA, permissions default to read-only, and npm installs run with `--ignore-scripts`. A workflow that writes runs only on triggers the maintainer controls, never on one an outsider can cause. CI fails on an advisory in a runtime dependency or a package without a valid registry signature. *Enforced by:* [`test/workflows.test.cjs`](test/workflows.test.cjs), which lists each workflow's write scopes and why.
+7. **Unshipped features stay out of Marketplace builds.** Today that is context usage. *Enforced by:* [`scripts/marketplace.cjs`](scripts/marketplace.cjs), which checks the finished `.vsix`; publish only a `.vsix` that `npm run package` built. [RELEASING.md](RELEASING.md) has the release pipeline.
 
-- The only network call is the authenticated GET in `quotaClient` to `api.github.com/copilot_internal/user`, an undocumented endpoint whose shape may change. Every other feature derives from the last snapshot and the local clock, except the opt-in, experimental context usage, which reads local chat logs.
-- A failed refresh keeps the last snapshot and marks it stale; no GitHub session clears it and shows sign-in; a failure before any success shows unavailable.
-- The countdown timer re-renders from the snapshot and never fetches; keep it independent of the refresh interval.
-- Snapshots live in memory, so a new session starts empty.
+## Priorities
 
-## Trust boundaries
+Inside the invariants, when choices conflict, prefer in this order ([why](docs/adr/0001-quality-priorities.md)):
 
-- **Token.** VS Code's GitHub provider, `user:email` scope. Background lookups stay silent; only the sign-in command prompts. The token stays inside `quotaClient` and is sent only to the quota endpoint.
-- **GitHub responses.** Untrusted until the parser validates them. Render remote strings as literal text: in tooltips, use `MarkdownString.appendText` or escape before `appendMarkdown`.
-- **Workspace.** The extension declares untrusted- and virtual-workspace support, so it reads no workspace files and treats settings as untrusted input. Clamp numeric settings in code; `minimum` in `package.json` only warns in the editor.
-- **Chat logs (experimental).** Not in Marketplace builds (see [Build and package](#build-and-package)). Read only while `showContextUsage` is on, from VS Code's chat session directory, `~/.copilot/session-state`, `~/.claude/projects`, and `~/.codex/sessions`; the setting is application-scoped so a workspace cannot enable it. The files hold conversation content and use an internal VS Code format: take token counts only, and never log or persist anything from them.
-  - **What is at stake.** The feature's only output is a token count and a time, shown in the status bar. Directory contents are written by other tools and can be anything, including a planted link or FIFO. The risks are, in order: (1) a poll that hangs or exhausts memory or CPU; (2) reading the contents of a file outside the four session directories; (3) a replayed chat log changing object prototypes; (4) conversation text leaving the process. These are security bugs.
-  - **Where each is handled.** (2) and the file half of (1) live only in `logFiles`: regular files only, no link followed below a session root (each path must already be canonical, and the open refuses links: `O_NOFOLLOW_ANY` on macOS, and on Linux the opened descriptor's path is checked through `/proc/self/fd`), and non-blocking open. Hardlinks are not detected; planting one needs write access to the user's own tool directories. Code above it receives a `SessionRoot` and has no other way to open a file. The memory and CPU half of (1) is bounded by per-source size caps in `contextSources`, chunked reads in `sessionLog`, a per-poll read budget in `contextReader`, and a chat parser that keeps only token fields between reads. (3) lives in `contextParser`. (4) holds because parsers return only `ContextUsage`, and nothing in the context path writes a log line or a file.
-  - **What is not a security bug.** Showing another window's session, a briefly stale figure, or missing a log that was rewritten in place shows a wrong number and exposes nothing. Neither do directory names or file metadata that `list` or `stat` return through a path swapped after it was validated: they only steer which logs are opened, and every open refuses links as above. Treat these as correctness issues and weigh any fix against the complexity it adds.
-- **Diagnostics.** Log HTTP status and an error category. Tokens, headers, and response bodies stay out of logs and test fixtures.
-- **Build and CI.** Workflows pin every action by commit SHA, default to read-only permissions, and run npm installs with `--ignore-scripts`. Each workflow may write only the scopes listed for it in [`test/workflows.test.cjs`](test/workflows.test.cjs): `security-events` for uploading scan results; `id-token` for Scorecard, which signs and publishes its results to OpenSSF; `issues` for the weekly triage reminder; and, in the release workflow, `id-token` and `attestations` to attest the package and publish with OIDC, and `contents` to create the GitHub release. A workflow that writes must not run on a trigger outsiders can cause, such as `pull_request_target` or `issue_comment`. That test checks each of these rules. CI fails on an advisory in a runtime dependency or a package without a valid registry signature. Dependabot version updates wait 7 days after a release; security updates, once enabled in the repository settings, are not delayed.
+1. **Modularity**: each concern has one home, and the pure core stays apart from the shell.
+2. **Maintainability**: the extension stays small enough for one person to read whole.
+3. **Security**: hardening beyond the invariants.
+4. **Speed**: runtime cost of activation, refreshes, polls, and package size.
 
-## Build and package
+Name the tradeoff in the pull request when one priority wins over another.
 
-- **One bundle.** [`scripts/build.cjs`](scripts/build.cjs) bundles `src/extension.ts` with esbuild into `dist/extension.js`, which `main` in `package.json` names. `tsc` still compiles each module to `out/` for type-checking and the unit tests. The Marketplace package allowlist excludes `out/` and its source maps. Only the bundle's syntax is minified, to fold constants; names and layout stay, so a published copy can be read and audited.
-- **TypeScript 7 compiler.** Optional `@typescript/typescript-<os>-<cpu>` packages supply the native compiler that contributors and CI run. In CI, `npm ci --ignore-scripts` checks installed packages against their lockfile integrity hashes. The Linux dependency job also runs `npm audit signatures` to verify registry signatures and any available attestations for packages installed on that runner.
-- **Context usage stays out of Marketplace builds** until it is ready to ship. A release build defines `CONTEXT_USAGE_BUILD` as `false`. esbuild folds the checks in `extension.ts` to constants and drops the context-usage modules, which `"sideEffects": false` in `package.json` allows. Keep every check written out in full, and keep module top levels free of side effects. Development builds (F5, `npm run build`) and the unit tests have the feature.
-- **The package is assembled, then checked.** [`scripts/package.cjs`](scripts/package.cjs) stages a release bundle, a manifest without the `showContextUsage` setting or `engines.node` (the Node.js that builds the package, not the one the extension runs on), and a README and changelog without their `<!-- context-usage:start -->` blocks, then runs vsce on that folder. [`scripts/marketplace.cjs`](scripts/marketplace.cjs) reads the finished `.vsix` and fails if it holds any file outside its list, a context-usage module in the bundle or marker text in any text file, a mismatched version, an `engines.node` in the manifest, or anything over its size ceilings. Packaging with vsce at the repository root fails on purpose. Publish only a `.vsix` that `npm run package` built and checked; `vsce publish --packagePath` uploads whatever it is given.
-- **Releases** run from a version tag through [`release.yml`](.github/workflows/release.yml); a tag ruleset limits who can push one, and the build job rejects a tag that is not on `main`. The build job checks and packages the `.vsix` without credentials; a separate job that runs no project code attests it; the publish job, gated by the maintainer's approval in the `release` environment, verifies that same file and publishes it with short-lived OIDC credentials, so no long-lived publishing token is stored after the first release. vsce and ovsx run with those credentials, so their locked dependencies are part of what is trusted. [RELEASING.md](RELEASING.md) has the setup and steps.
-- **Size and load baseline.** Before bundling, the package was 1.09 MB, almost all of it a 1 MB icon, and the extension loaded as 13 files. The first bundled package is 49 KB, with a 16 KB bundle and a 37 KB icon. Loading and activating the release bundle under a stubbed `vscode` took about 0.7 ms, against 5.1 ms for the unbundled modules (median of 15 runs on a developer Mac, measured once for this baseline). The ceilings in `marketplace.cjs` (bundle 32 KB, icon 50 KB, package 100 KB) are about twice today's sizes: they catch context usage or a large file coming back, not gradual growth. Raise one only with a reason in the pull request.
+## Modularity
+
+- **The pure core computes; the shell wires.** Put logic in the pure core whenever it can be written as a function of a snapshot and a timestamp, or of bytes handed in by a reader. Keep the shell (activation, commands, timers, auth, disk, rendering) to wiring around core calls. *Why:* the pure core runs under plain Node, so tests drive it with fixed inputs. *Enforced by:* the architecture test, which assigns every module to one side and fails on a forbidden import; add a new module there.
+- **One concern, one home.** Each module's header comment says what it owns. Extend that module instead of opening a second path to the same concern: a new source is an entry in `contextSources` plus a parser, with no new file access.
+- **Each capability has one gate.** The network is reached only from `quotaClient` and the disk only from `logFiles`. Code above `logFiles` receives a `SessionRoot` and has no other way to open a file. *Why:* an invariant enforced in one module is checked in one place.
+- **Features compile out cleanly.** A release build sets build flags to constants and esbuild drops the modules behind them. Write every flag check out in full and keep module top levels free of side effects, so an unused module leaves no trace in the bundle.
+
+## Maintainability
+
+- **Stay small.** Every runtime dependency, setting, command, and module is something the next reader pays for; extend what exists first. The bundle minifies syntax only, so a published copy stays readable and auditable.
+- **Degrade to the last snapshot.** A failed refresh keeps the last snapshot and marks it stale; signed out shows sign-in; a failure before any success shows unavailable. Parsers of undocumented formats return nothing rather than guess.
+- **Compile against the oldest host.** Type packages and `tsconfig.json` sit on the `engines.vscode` floor and the Node.js major it ships, so code that needs a newer API fails the check instead of an old host. Raise them only together with `engines.vscode`. *Enforced by:* [`test/runtimeFloor.test.cjs`](test/runtimeFloor.test.cjs).
+- **One source of truth.** This file states rules and reasons; code, config, and tests hold the values and mechanisms. Change a rule and its enforcement in the same pull request.
+
+## Security
+
+Hardening beyond the invariants centres on context usage, whose session roots are written by other tools and can hold anything, including a planted link or FIFO.
+
+### What is at stake
+
+Context usage only ever shows a token count and a time. In order of severity, these are security bugs:
+
+1. A poll that hangs, or exhausts memory or CPU.
+2. Reading the contents of a file outside the session roots.
+3. A replayed session log changing object prototypes.
+4. Conversation text leaving the process.
+
+`logFiles` owns (2) and the file half of (1); per-source size caps, chunked reads, and a per-poll read budget own the rest of (1); `contextParser` owns (3); (4) holds because parsers return only context usage. The mechanisms are described where they live.
+
+### What is not a security bug
+
+Showing another window's session, a briefly stale figure, or missing a session log rewritten in place shows a wrong number and exposes nothing. So do directory names or file metadata returned through a path swapped after it was validated: they only steer which logs are opened, and every open refuses links. Treat these as correctness issues and weigh any fix against the complexity it adds.
+
+## Speed
+
+- **The countdown tick never refreshes.** It re-renders from the snapshot and the clock, independent of the refresh interval.
+- **Every poll is bounded.** A backlog larger than the read budget is caught up over later polls instead of in one.
+- **Size ceilings are tripwires.** The ceilings in `scripts/marketplace.cjs` sit at about twice today's sizes to catch a large file or an unshipped feature coming back, not gradual growth. Raise one only with a reason in the pull request.
 
 ## Boundary changes
 
-Stop and get the maintainer's agreement before any of these, then update this file and the README's Privacy section in the same change:
+Anything that widens what the extension can reach, store, or run, or who can change how it is built and released, needs the maintainer's agreement before any code. Then update this file and the README's Privacy section in the same change. Today that covers:
 
 - a new host, endpoint, or auth scope
 - anything persisted to disk, `globalState`, or secrets storage
 - a runtime dependency, telemetry, or a webview
 - a new activation event, an `engines.vscode` bump, or a change to workspace-trust capabilities
-- a change to `.github/workflows/`, `.github/dependabot.yml`, `.github/CODEOWNERS`, `SECURITY.md`, `RELEASING.md`, `.oxlintrc.json`, the npm scripts, `scripts/`, or `.claude/`. Hooks and settings in `.claude/` run on the machine of anyone who opens the repository with Claude Code, so review them like CI. `.claude/` is agent tooling only: it never reaches the package, and its tests live in `test/`.
+- a change to `.github/workflows/`, `.github/dependabot.yml`, `.github/CODEOWNERS`, `SECURITY.md`, `RELEASING.md`, `.oxlintrc.json`, the npm scripts, `scripts/`, or `.claude/`. Hooks and settings in `.claude/` run on the machine of anyone who opens the repository with Claude Code, so review them like CI.
 
 ## Verification
 
-- `npm run check` lints, compiles under strict TypeScript, and runs the Node tests with synthetic responses and fixed timestamps. Changes to parsing, formatting, or refresh decisions get a regression test there.
-- Lint is [oxlint](.oxlintrc.json) with type information: its correctness rules, plus errors for `eval`, `new Function`, and promises that are dropped, misused, or awaited when they are not promises. Warnings fail the check too. Filesystem and network confinement are enforced by the architecture test, not the linter.
-- The check also fails if coverage of `out/`, `.claude/`, and `scripts/marketplace.cjs` falls below the line, branch, and function floors in the `coverage` script in `package.json`. Platform-only tests are skipped elsewhere, so each floor is the lowest figure across the CI platforms (Windows today). Raise a floor when coverage rises on every platform; lowering one needs the maintainer's agreement.
-- `tsconfig.json` names its `node` types: the type-aware lint runs a TypeScript 7 based checker, which includes no `@types` packages by default.
-- The code compiles against the oldest supported host, not the newest: `@types/vscode` stays on the `engines.vscode` floor, `@types/node` on the Node.js major that VS Code ships (also the esbuild target), and `tsconfig.json`'s `target` and `lib` on the ECMAScript edition that Node.js major implements. Code that uses an API missing from those typings then fails the check instead of failing on an old host. The guard is by major only: an API added in a later Node.js 18 minor, or a change in an existing API's behaviour, still gets through. [`test/runtimeFloor.test.cjs`](test/runtimeFloor.test.cjs) fails if they drift, and Dependabot ignores the updates that would move them off the floor. Raise them only together with `engines.vscode`.
+- `npm run check` passes: lint, strict compile, and the Node tests, which use synthetic responses and fixed timestamps. Fix lint findings in code.
+- A change to parsing, formatting, refresh, or log selection gets a regression test.
+- Coverage has a hard floor of 80% and a target of 90%, for line, branch, and function coverage and for mutation score. The floors in the `coverage` script are tripwires: raise them when coverage rises on every CI platform, and lower one only with the maintainer's agreement, never below 80%. TODO(#58): mutation score is not measured yet.
 - For host behavior (commands, status bar states, auth and config events), run the Extension Development Host (F5) and report what you exercised.
