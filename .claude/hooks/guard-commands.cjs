@@ -1,20 +1,8 @@
 #!/usr/bin/env node
 "use strict";
 
-// PreToolUse hook for coding agents: a seatbelt against publishing (including
-// pushing a version tag, which starts a release), merging, or rewriting shared
-// history by accident. It is not a security boundary:
-// variables, aliases, scripts and other tools still reach git and the
-// registries. GitHub rulesets and a protected release environment are the
-// enforcement (#11). Extend it for spellings an agent uses by accident, not to
-// chase deliberate evasion.
-//
-// The command is tokenised like a shell does it, so quoted text such as a
-// commit message is one word, not a command. Each simple command
-// is judged by the program it runs. Code that a command runs in turn is judged
-// too: `sh -c` strings, `eval`, `$(...)`, backticks (also inside double quotes
-// and unquoted heredocs), and heredocs fed to a shell. Comments, functions and
-// aliases are not understood.
+// A seatbelt, not a boundary (AGENTS.md): extend it for spellings agents use by
+// accident, not to chase evasion. Shell comments, functions, and aliases are not understood.
 
 const { execFileSync } = require("node:child_process");
 const os = require("node:os");
@@ -30,10 +18,6 @@ const REASONS = {
 const DENIED = new Set(["publish", "merge", "force", "main"]);
 const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh"]);
 
-// ---- Tokenising ----------------------------------------------------------
-
-// Splits `command` into pipelines of simple commands (arrays of words).
-// Returns code found inside substitutions and heredocs in `nested`.
 function parse(command) {
   const pipelines = [[]];
   const nested = [];
@@ -58,7 +42,6 @@ function parse(command) {
   const append = (text) => {
     word = (word ?? "") + text;
   };
-  // Returns the index just past the `)` that closes a `(` at `open`.
   const closeParen = (open) => {
     let depth = 0;
     for (let j = open; j < command.length; j++) {
@@ -125,7 +108,7 @@ function parse(command) {
       }
       i++;
     } else if (substitution()) {
-      // handled
+      continue;
     } else if (command.startsWith("<<<", i)) {
       endWord();
       i += 3;
@@ -166,29 +149,25 @@ function parse(command) {
   }
   endPipeline();
   for (const pipeline of pipelines) {
-    if (pipeline.body && pipeline.some((words) => SHELLS.has(program(resolve(words))))) {
+    if (pipeline.body && pipeline.some((words) => SHELLS.has(program(programWords(words))))) {
       nested.push(pipeline.body.join("\n"));
     }
   }
   return { pipelines: pipelines.filter((pipeline) => pipeline.length > 0), nested };
 }
 
-// Code in `$(...)` and backticks within text the shell expands.
 function substitutionsIn(text) {
   const found = [];
   for (const match of text.matchAll(/\$\(((?:[^()]|\([^()]*\))*)\)|`([^`]*)`/g)) found.push(match[1] ?? match[2]);
   return found;
 }
 
-// ---- Finding the program -------------------------------------------------
-
 const program = (words) => {
   const name = path.posix.basename(words[0] ?? "");
   return name.replace(/^(@vscode\/)?(vsce|ovsx)@.*$/, "$2");
 };
 
-// Options that take a separate value, per program.
-const VALUE_OPTIONS = {
+const OPTIONS_WITH_SEPARATE_VALUE = {
   env: ["-u", "-C", "-S"],
   nice: ["-n"],
   timeout: ["-s", "-k", "--signal", "--kill-after"],
@@ -205,9 +184,8 @@ const VALUE_OPTIONS = {
   api: ["-X", "--method", "-H", "--header", "-f", "-F", "--field", "--raw-field", "--input", "-q", "--jq", "-t", "--template", "--hostname", "-p", "--preview", "--cache"],
 };
 
-// Skips options (and their values) from `start`; returns the first other index.
 function skipOptions(words, start, owner) {
-  const values = new Set(VALUE_OPTIONS[owner] ?? []);
+  const values = new Set(OPTIONS_WITH_SEPARATE_VALUE[owner] ?? []);
   let i = start;
   while (i < words.length && words[i].startsWith("-") && words[i] !== "-") {
     if (words[i] === "--") return i + 1;
@@ -216,17 +194,14 @@ function skipOptions(words, start, owner) {
   return i;
 }
 
-// Shell keywords that can precede a command in the same simple command.
-const KEYWORDS = new Set(["if", "then", "else", "elif", "while", "until", "do", "{", "!"]);
+const KEYWORDS_BEFORE_COMMAND = new Set(["if", "then", "else", "elif", "while", "until", "do", "{", "!"]);
 const WRAPPERS = new Set(["env", "command", "builtin", "exec", "nohup", "time", "nice", "sudo", "timeout", "stdbuf", "xargs"]);
 const RUNNERS = { npx: 0, pnpx: 0, bunx: 0, npm: ["exec", "x"], pnpm: ["dlx", "exec"], yarn: ["dlx", "exec"] };
 
-// Strips assignments, wrappers and package runners, so the result starts with
-// the program that actually runs.
-function resolve(words) {
+function programWords(words) {
   let rest = words;
   for (;;) {
-    while (rest.length > 0 && (KEYWORDS.has(rest[0]) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(rest[0]))) rest = rest.slice(1);
+    while (rest.length > 0 && (KEYWORDS_BEFORE_COMMAND.has(rest[0]) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(rest[0]))) rest = rest.slice(1);
     const name = program(rest);
     if (WRAPPERS.has(name)) {
       let i = skipOptions(rest, 1, name);
@@ -247,8 +222,6 @@ function resolve(words) {
   }
 }
 
-// ---- Rules ---------------------------------------------------------------
-
 function publish(name, words) {
   if (name === "vsce" || name === "ovsx") {
     return words[skipOptions(words, 1)] === "publish" ? "publish" : undefined;
@@ -265,9 +238,7 @@ function publish(name, words) {
 
 const MAIN_BRANCHES = new Set(["main", "master"]);
 const PUSH_REWRITES = new Set(["--force", "--force-with-lease", "--force-if-includes", "--delete", "--mirror", "--all", "--prune"]);
-// Pushing a version tag starts the release workflow. Any refspec under
-// refs/tags/ counts, globs included; a bare name counts when it looks like a
-// version, as the workflow's v*.*.* trigger does, so v2-parser stays a branch.
+// A version tag starts a release: any refs/tags/ refspec, or a bare name shaped like v*.*.*.
 const PUSH_TAGS = new Set(["--tags", "--follow-tags"]);
 const pushesTag = (spec) => spec.includes("refs/tags/") || /^v\d+\.\d+\.\d+/.test(spec.split(":").pop());
 
@@ -275,7 +246,7 @@ function gitPush(words, at, branch) {
   const positional = [];
   for (let i = at + 1; i < words.length; i++) {
     const word = words[i];
-    if (VALUE_OPTIONS.push.includes(word)) {
+    if (OPTIONS_WITH_SEPARATE_VALUE.push.includes(word)) {
       i++;
     } else if (word.startsWith("--")) {
       if (PUSH_REWRITES.has(word.split("=")[0])) return "force";
@@ -323,7 +294,7 @@ function gh(words) {
     else if (["-f", "-F", "--field", "--raw-field", "--input"].includes(option)) {
       hasBody = true;
       if (inline === undefined) i++;
-    } else if (VALUE_OPTIONS.api.includes(option)) {
+    } else if (OPTIONS_WITH_SEPARATE_VALUE.api.includes(option)) {
       if (inline === undefined) i++;
     } else if (!word.startsWith("-") && endpoint === undefined) endpoint = word;
   }
@@ -332,10 +303,6 @@ function gh(words) {
   return /\/pulls\/\d+\/merge$/.test(endpoint ?? "") ? "merge" : "settings";
 }
 
-// ---- Classifying ---------------------------------------------------------
-
-// Returns how the hook should answer a shell command: allow, ask, or deny.
-// `context.branchOf(dir)` names the branch checked out in `dir`, if known.
 function classify(command, context, depth = 0) {
   const state = { cwd: context.cwd, branches: new Map() };
   const branchAt = (dir) => (state.branches.has(dir) ? state.branches.get(dir) : context.branchOf(dir));
@@ -344,7 +311,7 @@ function classify(command, context, depth = 0) {
 
   for (const pipeline of pipelines) {
     for (const raw of pipeline) {
-      const words = resolve(raw);
+      const words = programWords(raw);
       const name = program(words);
       if (name === "cd") {
         const target = (words[1] ?? "~").replace(/^~(?=\/|$)/, os.homedir());
@@ -369,7 +336,7 @@ function classify(command, context, depth = 0) {
         let i = 1;
         while (i < words.length && words[i].startsWith("-")) {
           if (words[i] === "-C") dir = dir === undefined ? undefined : path.resolve(dir, words[i + 1] ?? ".");
-          i += VALUE_OPTIONS.git.includes(words[i]) ? 2 : 1;
+          i += OPTIONS_WITH_SEPARATE_VALUE.git.includes(words[i]) ? 2 : 1;
         }
         const sub = words[i];
         if (sub === "checkout" || sub === "switch") {
@@ -399,8 +366,6 @@ function classify(command, context, depth = 0) {
   }
   return ask ?? { decision: "allow" };
 }
-
-// ---- Hook entry point ----------------------------------------------------
 
 function branchOf(dir) {
   try {
