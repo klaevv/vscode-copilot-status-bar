@@ -1,4 +1,5 @@
 const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const promises = require("node:fs/promises");
 const os = require("node:os");
@@ -655,6 +656,18 @@ test("the Node filesystem adapter reads and refreshes a regular chat log", { ski
   assert.equal(await read(), 111);
   chat("local", [{ promptTokens: 222, timestamp: 2000 }], 2);
   assert.equal(await read(), 222);
+});
+
+test("a FIFO planted in a session root does not block the open", { skip: !["darwin", "linux"].includes(process.platform), timeout: 5000 }, async (t) => {
+  const { nodeFiles } = require("../out/logFiles.js");
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "context-fifo-")));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const fifo = path.join(root, "planted.jsonl");
+  execFileSync("mkfifo", [fifo]);
+
+  const handle = await nodeFiles.open(root, fifo);
+  await assert.rejects(handle.stat(), /Not a regular/);
+  await handle.close();
 });
 
 test("a log over the size limit is skipped", async (t) => {
