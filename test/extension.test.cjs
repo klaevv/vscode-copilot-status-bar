@@ -331,6 +331,26 @@ test("sign-in finishes before refreshing and only GitHub session changes trigger
   await setImmediate();
 });
 
+test("rejected sign-in logs a safe message and does not fetch quota", async (t) => {
+  const providerDetail = "consent canceled: test-provider-token";
+  const signIn = t.mock.fn(async () => { throw new Error(providerDetail); });
+  const readQuota = t.mock.fn(async () => ({ kind: "signedOut" }));
+  const { activate, handlers, output, updates } = loadExtension(t, { showContextUsage: false, signIn, readQuota });
+  activate();
+  await setImmediate();
+  const previousUpdates = updates.length;
+
+  await handlers["copilotStatusBar.signIn"]();
+
+  assert.equal(signIn.mock.callCount(), 1);
+  assert.equal(readQuota.mock.callCount(), 1);
+  assert.equal(updates.length, previousUpdates);
+  const messages = output.appendLine.mock.calls.map(({ arguments: [message] }) => message);
+  assert.equal(messages.length, 1);
+  assert.match(messages[0], /^\[.+\] GitHub sign-in did not complete\.$/);
+  assert.doesNotMatch(messages[0], /test-provider-token/);
+});
+
 test("countdown ticks use the display mode without fetching, and interval changes replace both timers", async (t) => {
   const readQuota = t.mock.fn(async () => ({ kind: "ok", snapshot: {} }));
   const readContext = t.mock.fn(async () => ({ kind: "usage", usage: { usedTokens: 400 } }));

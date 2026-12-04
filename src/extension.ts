@@ -138,7 +138,12 @@ async function openSettings() {
 }
 
 async function handleSignIn() {
-  await signIn();
+  try {
+    await signIn();
+  } catch {
+    output.appendLine(`[${new Date().toLocaleTimeString()}] GitHub sign-in did not complete.`);
+    return;
+  }
   await refresh();
 }
 
