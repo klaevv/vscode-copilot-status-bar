@@ -223,3 +223,10 @@ test("the trigger rule rejects writes on untrusted triggers in every form", () =
   ]) assert.deepEqual(untrustedWriteTriggers(code(source)), [], source);
   assert.deepEqual(permissionProblems(code(`${TOP}${WRITE}`), { a: ["issues"] }), []);
 });
+
+test("the release workflow rejects a key that is not PEM before minting the app token", () => {
+  const source = workflows.find(([name]) => name === "prepare-release.yml")[1];
+  const check = source.indexOf('"-----BEGIN"');
+  assert.ok(check >= 0);
+  assert.ok(check < source.indexOf("create-github-app-token"));
+});

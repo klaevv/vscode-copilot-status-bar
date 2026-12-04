@@ -1,5 +1,5 @@
 name: Prepare release
-run-name: Prepare next ${{ inputs.bump }} release
+run-name: ${{ inputs.dry_run && 'Check release app credentials' || format('Prepare next {0} release', inputs.bump) }}
 
 on:
   workflow_dispatch:
@@ -12,6 +12,10 @@ on:
         description: Expected main commit SHA
         type: string
         required: true
+      dry_run:
+        description: Only check the release app credentials
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -42,6 +46,13 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
+      - name: Check release app credentials
+        env:
+          KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          CLIENT_ID: ${{ vars.RELEASE_APP_CLIENT_ID }}
+        run: |
+          [[ -n "$CLIENT_ID" ]] || { echo "::error::RELEASE_APP_CLIENT_ID is not set in the release-preparation environment"; exit 1; }
+          [[ "$KEY" == "-----BEGIN"* ]] || { echo "::error::RELEASE_APP_PRIVATE_KEY is not a PEM private key. Paste the full .pem file, including the BEGIN/END lines, into the release-preparation environment. A client secret does not work."; exit 1; }
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
         id: app
         with:
@@ -49,7 +60,13 @@ jobs:
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
+      - if: inputs.dry_run
+        name: Report release app credentials
+        env:
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+        run: echo "Release app credentials work: $APP_SLUG" | tee -a "$GITHUB_STEP_SUMMARY"
       - id: open
+        if: ${{ !inputs.dry_run }}
         name: Open or resume release PR
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
@@ -58,6 +75,7 @@ jobs:
         run: node scripts/run-release-preparation.cjs open
 
   verify:
+    if: ${{ !inputs.dry_run }}
     needs: prepare
     runs-on: ubuntu-latest
     timeout-minutes: 33
@@ -79,7 +97,7 @@ jobs:
         run: node scripts/run-release-preparation.cjs wait
 
   finalize:
-    if: github.actor == 'klaevv' && github.triggering_actor == 'klaevv'
+    if: github.actor == 'klaevv' && github.triggering_actor == 'klaevv' && !inputs.dry_run
     needs: [prepare, verify]
     environment: release-preparation
     runs-on: ubuntu-latest

@@ -54,10 +54,13 @@ The maintainer configures this after the preparation workflow is on `main`.
    The preparation job uses pull-request write access to open the PR. The
    finalization token uses pull-request read access to inspect it and contents
    write access to submit and poll the [asynchronous merge].
-2. Create the `release-preparation` environment with selected deployment
-   branches and a single Branch rule for `main`. Leave required reviewers
-   empty for this environment. Add `RELEASE_APP_CLIENT_ID` as an environment
-   variable and the App's generated key as `RELEASE_APP_PRIVATE_KEY`.
+2. Create the `release-preparation` environment (not `release`):
+   - [ ] Selected deployment branches, with one Branch rule for `main`, and
+     no required reviewers.
+   - [ ] Variable `RELEASE_APP_CLIENT_ID` is the App's Client ID.
+   - [ ] Secret `RELEASE_APP_PRIVATE_KEY` is the full contents of the
+     downloaded `.pem`, including the BEGIN and END lines. A client secret
+     does not work.
 3. Put the approval requirement for `main` in its own ruleset and give the App
    **For pull requests only** bypass on that ruleset. Keep the existing
    PR requirement, linear history, and other branch protections in a ruleset
@@ -67,6 +70,16 @@ The maintainer configures this after the preparation workflow is on `main`.
    give the App and repository admins bypass there. Keep **Restrict updates**
    and **Restrict deletions** for `v*` in their own ruleset with the existing
    maintainer bypass only. Keep the protected `release` environment as above.
+5. **Check the credentials once.** Dispatch the workflow as a dry run:
+
+   ```sh
+   gh workflow run prepare-release.yml --repo github.com/klaevv/vscode-copilot-status-bar --ref main -f bump=patch -f base=<main SHA> -f dry_run=true
+   ```
+
+   A passing run is named "Check release app credentials" and prints the app
+   slug. It opens no PR and changes no refs. The guard hook asks before
+   running this, because it is not the canonical dispatch. That is fine,
+   since the maintainer runs it.
 
 ## Release from chat
 
@@ -90,6 +103,9 @@ and the release tree check stopped tagging, the maintainer
 must inspect the resulting commit and use the manual release procedure.
 If preparation reports a pending or failed publish, finish that release
 before starting the next version.
+
+Leave the release PR alone: the app merges and tags it. If you merged it by
+hand, tag the merge commit with the [Manual release](#manual-release) steps.
 
 [asynchronous merge]: https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request-asynchronously
 [actions-concurrency]: https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency#example-queueing-multiple-pending-runs
