@@ -194,21 +194,28 @@ export function createContextReader(
           alreadyStatted.add(file);
         } catch (error) {
           if (error instanceof PollSuperseded) throw error;
+          if (error instanceof UnverifiedLog) return;
           if (!isMissingSessionPath(error)) {
             omittedCheckFailed = true;
             return;
           }
           entries.delete(file);
-          tails.delete(file);
         }
       });
     }
     let cacheFull = false;
+    const listedFiles = new Set(listed);
+    const unlistedOldestFirst = listingFailed || root.limited ? [] :
+      [...entries.values()].filter((entry) => !listedFiles.has(entry.file)).sort((a, b) => (a.mtime ?? 0) - (b.mtime ?? 0));
     for (const file of listed) {
       if (entries.has(file)) continue;
       if (entries.size >= MAX_SOURCE_ENTRIES) {
-        cacheFull = true;
-        continue;
+        const evicted = unlistedOldestFirst.shift();
+        if (!evicted) {
+          cacheFull = true;
+          continue;
+        }
+        entries.delete(evicted.file);
       }
       entries.set(file, { file, folder: source.classify ? undefined : THIS_WINDOW });
     }
