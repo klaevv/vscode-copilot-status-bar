@@ -71,15 +71,21 @@ function workspacePaths(): string[] {
     .map((folder) => folder.uri.fsPath);
 }
 
-async function forEachLimited<T>(items: T[], limit: number, action: (item: T) => Promise<void>): Promise<void> {
+async function forEachLimited<T>(
+  items: T[],
+  limit: number,
+  canStart: () => boolean,
+  action: (item: T) => Promise<void>,
+): Promise<boolean> {
   let next = 0;
   const worker = async () => {
-    while (next < items.length) await action(items[next++]);
+    while (next < items.length && canStart()) await action(items[next++]);
   };
   const results = await Promise.allSettled(Array.from({ length: Math.min(limit, items.length) }, worker));
   for (const result of results) {
     if (result.status === "rejected") throw result.reason;
   }
+  return next === items.length;
 }
 
 export function createContextReader(
@@ -189,9 +195,8 @@ export function createContextReader(
     const firstLook = new Set(due.filter((entry) => !entry.stat && entry.failures === undefined).map((entry) => entry.file));
     const plannedStats = [...new Set([...firstLook, ...logsToStat(due, folders, fullScan, HOT_LOGS_PER_SOURCE)])];
     const toStat = fullScan ? plannedStats : plannedStats.slice(0, STAT_LIMIT_BETWEEN_FULL_SCANS);
-    const statConcurrency = Math.min(SESSION_STAT_CONCURRENCY, io.availableSlots());
-    let changed = listingFailed || plannedStats.length > toStat.length || (statConcurrency === 0 && toStat.length > 0);
-    await forEachLimited(toStat, statConcurrency, async (file) => {
+    let changed = listingFailed || plannedStats.length > toStat.length;
+    const allScheduled = await forEachLimited(toStat, SESSION_STAT_CONCURRENCY, () => io.availableSlots() > 0, async (file) => {
       guard();
       const entry = entries.get(file) as Entry;
       try {
@@ -206,6 +211,7 @@ export function createContextReader(
         changed ||= incomplete;
       }
     });
+    changed ||= !allScheduled;
 
     const classifier = source.classify;
     if (classifier) {

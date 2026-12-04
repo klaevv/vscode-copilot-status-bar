@@ -782,6 +782,57 @@ test("healthy logs use the remaining stat slot without backing each other off", 
   for (const { resolve } of stalled) resolve();
 });
 
+test("a stat that times out mid-batch leaves later logs for the healthy worker", async (t) => {
+  enableCopilotPreview(t);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const io = createSessionIO(100);
+  const lingering = Promise.withResolvers();
+  const retired = assert.rejects(io("already-stalled", () => {}, () => lingering.promise), SessionIOUnavailable);
+  t.mock.timers.tick(100);
+  await retired;
+
+  const blocked = Promise.withResolvers();
+  const blockedStarted = Promise.withResolvers();
+  const pendingPath = Promise.withResolvers();
+  const pendingPathStarted = Promise.withResolvers();
+  const healthyStat = Promise.withResolvers();
+  const healthyStatStarted = Promise.withResolvers();
+  const { chat, poll } = setup(t, {
+    ...files,
+    list: async (directory) => (await files.list(directory)).sort(),
+    realpath: (file) => {
+      if (!file.endsWith("b.jsonl")) return files.realpath(file);
+      pendingPathStarted.resolve(file);
+      return pendingPath.promise;
+    },
+    stat: (file) => {
+      if (file.endsWith("a.jsonl")) {
+        blockedStarted.resolve();
+        return blocked.promise;
+      }
+      if (file.endsWith("b.jsonl")) {
+        healthyStatStarted.resolve();
+        return healthyStat.promise.then(() => files.stat(file));
+      }
+      return files.stat(file);
+    },
+  }, undefined, io);
+  for (const [file, count] of [["a", 100], ["b", 200], ["c", 300]]) {
+    chat(file, [{ promptTokens: count, modelState: { completedAt: count } }]);
+  }
+  const result = poll();
+  const [file] = await Promise.all([pendingPathStarted.promise, blockedStarted.promise]);
+  t.mock.timers.tick(50);
+  pendingPath.resolve(await files.realpath(file));
+  await healthyStatStarted.promise;
+  t.mock.timers.tick(50);
+  await new Promise((resolve) => setImmediate(resolve));
+  healthyStat.resolve();
+  assert.deepEqual(await result, { kind: "incomplete", usage: { usedTokens: 300, at: 300, source: "VS Code chat" } });
+  blocked.resolve();
+  lingering.resolve();
+});
+
 test("a directory verification I/O error keeps known logs and reports incomplete usage", async (t) => {
   enableCopilotPreview(t);
   let failListing = false;
