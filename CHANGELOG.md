@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.2.0
+
 - Choose the percentage of quota used at which the status bar turns yellow and
   red with `copilotStatusBar.warningThresholdPercent` and
   `copilotStatusBar.errorThresholdPercent`. They default to 80 and 90, so the
