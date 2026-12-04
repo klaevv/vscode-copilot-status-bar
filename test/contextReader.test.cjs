@@ -260,12 +260,12 @@ test("session discovery stops at its entry limit and closes the directory", asyn
   fs.writeFileSync(path.join(directory, "first.jsonl"), "");
   fs.writeFileSync(path.join(directory, "second.jsonl"), "");
   const root = await openSessionRoot(nodeFiles, directory, () => {}, 1);
-  const admitted = await root.list(directory);
+  const admitted = await root.list(root.path);
   assert.equal(admitted.length, 1);
   assert.equal(root.limited, true);
   fs.unlinkSync(path.join(directory, "second.jsonl"));
   const nextRoot = await openSessionRoot(nodeFiles, directory, () => {}, 1);
-  assert.deepEqual(await nextRoot.list(directory), ["first.jsonl"]);
+  assert.deepEqual(await nextRoot.list(nextRoot.path), ["first.jsonl"]);
 });
 
 test("an unclassifiable log is not re-read until it changes", async (t) => {
