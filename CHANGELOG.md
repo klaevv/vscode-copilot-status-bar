@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.3.0
+
 - The threshold settings are renamed after the colors they set:
   `copilotStatusBar.warningThresholdPercent` is now
   `copilotStatusBar.yellowThresholdPercent` and
