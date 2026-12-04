@@ -292,7 +292,9 @@ test("empty windows read chat logs from desktop user-data storage", async (t) =>
   };
   const read = createContextReader({ globalStorageUri }, files);
 
-  assert.deepEqual(await read(() => true), { kind: "usage", usage: { usedTokens: 111, source: "VS Code chat" } });
+  const { undatedFile, ...poll } = await read(() => true);
+  assert.deepEqual(poll, { kind: "usage", usage: { usedTokens: 111, source: "VS Code chat" } });
+  assert.match(undatedFile, /^\d+:\d+$/);
 });
 
 test("a session file or parent symlink cannot lead outside the session root", { skip: process.platform === "win32" }, async (t) => {
@@ -1239,4 +1241,41 @@ test("logs without usage are read across polls within the budget", async (t) => 
   reads = [];
   assert.equal(await read(), 111);
   assert.equal(bytesRead(), 0, "finished logs are not read again");
+});
+
+test("a deleted chat frees its slot so a newer chat in a truncated listing appears without a restart", async (t) => {
+  const { chat, home, poll } = setup(t);
+  const entryCap = 4096;
+  const chats = path.join(home, "storage", "chatSessions");
+  chat("b-gone", [{ promptTokens: 111, modelState: { completedAt: 1000 } }]);
+  chat("b-kept", [{ promptTokens: 222, modelState: { completedAt: 2000 } }]);
+  for (let index = 0; index < entryCap - 2; index++) fs.writeFileSync(path.join(chats, `b-${index}.jsonl`), "");
+  assert.equal((await poll()).usage.usedTokens, 222);
+
+  fs.unlinkSync(path.join(chats, "b-gone.jsonl"));
+  chat("a-newest", [{ promptTokens: 333, modelState: { completedAt: 3000 } }]);
+  fs.writeFileSync(path.join(chats, "c-overflow.jsonl"), "");
+  const first = await poll();
+  assert.equal(first.kind, "incomplete");
+  assert.equal((await poll()).usage.usedTokens, 333);
+});
+
+test("a failed stat of an omitted cached log keeps the poll incomplete", async (t) => {
+  let omitted = false;
+  const { chat, home, poll } = setup(t, {
+    ...files,
+    list: async (directory, limit, guard) =>
+      (await files.list(directory, limit, guard)).filter((file) => !(omitted && file.endsWith("b-kept.jsonl"))),
+    stat: async (file) => {
+      if (omitted && file.endsWith("b-kept.jsonl")) throw Object.assign(new Error(), { code: "EACCES" });
+      return files.stat(file);
+    },
+  });
+  const chats = path.join(home, "storage", "chatSessions");
+  chat("b-kept", [{ promptTokens: 222, modelState: { completedAt: 2000 } }]);
+  for (let index = 0; index < 4095; index++) fs.writeFileSync(path.join(chats, `b-${index}.jsonl`), "");
+  assert.equal((await poll()).usage.usedTokens, 222);
+
+  omitted = true;
+  assert.equal((await poll()).kind, "incomplete");
 });
