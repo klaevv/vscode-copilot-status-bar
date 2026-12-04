@@ -19,7 +19,7 @@ test("local context renders before the first quota refresh settles", async (t) =
   };
   const stubs = {
     vscode,
-    "./contextReader": { createContextReader: () => async () => contextUsage },
+    "./contextReader": { createContextReader: () => async () => ({ kind: "usage", usage: contextUsage }) },
     "./logFiles": { supportsContextUsage: () => true },
     "./quotaClient": { readLatestQuota: () => quota },
     "./statusBar": {

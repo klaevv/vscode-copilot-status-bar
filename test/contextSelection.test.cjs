@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { localFolderKey, latestUsage, logsToStat, recentLogs } = require("../out/contextSelection.js");
+const { localFolderKey, latestUsage, logsToStat, recentLogs, sameFolder } = require("../out/contextSelection.js");
 
 test("localFolderKey preserves directory case and normalizes separators and drive letters", () => {
   assert.equal(localFolderKey("/Work/App/", "linux"), "/Work/App");
@@ -19,12 +19,12 @@ test("localFolderKey accepts only drive-rooted Windows paths and excludes parent
 const folders = new Set(["/work/app"]);
 const logs = [
   { file: "new", folder: undefined },
-  { file: "unsettled", folder: null, mtime: 1 },
-  { file: "other-client", folder: false, mtime: 9 },
-  { file: "elsewhere", folder: "/work/other", mtime: 9 },
-  { file: "window", folder: true, mtime: 1 },
-  { file: "mine-old", folder: "/work/app", mtime: 2 },
-  { file: "mine-new", folder: "/work/app", mtime: 8 },
+  { file: "unsettled", folder: { kind: "notClassifiedYet" }, mtime: 1 },
+  { file: "other-client", folder: { kind: "notASession" }, mtime: 9 },
+  { file: "elsewhere", folder: { kind: "startedIn", key: "/work/other" }, mtime: 9 },
+  { file: "window", folder: { kind: "thisWindow" }, mtime: 1 },
+  { file: "mine-old", folder: { kind: "startedIn", key: "/work/app" }, mtime: 2 },
+  { file: "mine-new", folder: { kind: "startedIn", key: "/work/app" }, mtime: 8 },
 ];
 
 test("logsToStat checks excluded and older logs on full scans", () => {
@@ -50,4 +50,16 @@ test("latestUsage prefers the latest call over the latest write", () => {
     { usedTokens: 2, at: 20 },
   );
   assert.equal(latestUsage([]), null);
+});
+
+test("sameFolder compares a classification by what it says, not by object identity", () => {
+  const app = { kind: "startedIn", key: "/work/app" };
+  assert.equal(sameFolder(app, { kind: "startedIn", key: "/work/app" }), true, "an equal copy");
+  assert.equal(sameFolder(app, { kind: "startedIn", key: "/work/other" }), false, "another folder");
+  assert.equal(sameFolder({ kind: "thisWindow" }, { kind: "thisWindow" }), true);
+  assert.equal(sameFolder({ kind: "notASession" }, { kind: "notClassifiedYet" }), false, "another kind");
+  assert.equal(sameFolder(app, { kind: "thisWindow" }), false, "a folder and a window");
+  assert.equal(sameFolder(undefined, undefined), true, "neither classified");
+  assert.equal(sameFolder(undefined, app), false);
+  assert.equal(sameFolder(app, undefined), false);
 });

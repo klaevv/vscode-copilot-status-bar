@@ -17,6 +17,10 @@ export interface ContextUsage {
   at?: number;
 }
 
+export type ContextPoll =
+  | { kind: "usage"; usage: ContextUsage | null }
+  | { kind: "incomplete" };
+
 export type DisplayMode = "Used" | "Remaining";
 
 export type QuotaViewState =

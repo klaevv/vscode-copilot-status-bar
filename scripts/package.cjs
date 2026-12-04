@@ -10,6 +10,7 @@ const { marketplaceManifest, vsixProblems, withoutContextBlocks } = require("./m
 const root = path.join(__dirname, "..");
 const STRIPPED = ["README.md", "CHANGELOG.md"];
 const COPIED = ["LICENSE", "SUPPORT.md", "media/icon.png"];
+const LEAVE_OUT_NODE_MODULES = "--no-dependencies";
 
 function outPath(manifest) {
   const joined = process.argv.find((arg) => arg.startsWith("--out="));
@@ -36,7 +37,7 @@ async function main() {
       fs.copyFileSync(path.join(root, file), path.join(stage, file));
     }
     const vsce = path.join(path.dirname(require.resolve("@vscode/vsce/package.json")), "vsce");
-    execFileSync(process.execPath, [vsce, "package", "--no-dependencies", "--out", out], { cwd: stage, stdio: "inherit" });
+    execFileSync(process.execPath, [vsce, "package", LEAVE_OUT_NODE_MODULES, "--out", out], { cwd: stage, stdio: "inherit" });
   } finally {
     fs.rmSync(stage, { recursive: true, force: true });
   }

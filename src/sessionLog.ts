@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { setImmediate } from "node:timers/promises";
 import { UsageParser } from "./contextParser";
-import { LogFolder, localFolderKey } from "./contextSelection";
+import { LogFolder, localFolderKey, NOT_A_SESSION, NOT_CLASSIFIED_YET } from "./contextSelection";
 import { ContextUsage } from "./types";
 
 const SHORT_PREFIX_BYTES = 16 * 1024;
@@ -27,7 +27,7 @@ export class OverBudget extends Error {}
 export interface Resume {
   parser: UsageParser;
   offset: number;
-  edge?: { length: number; digest: string };
+  rewriteCheck?: { length: number; digest: string };
   skippingLongLine?: boolean;
   usage: ContextUsage | null;
 }
@@ -36,7 +36,7 @@ export interface Resume {
 export function needsClassifying(folder: LogFolder | undefined, classifiedAt: LogStat | undefined, stat: LogStat): boolean {
   if (!classifiedAt || folder === undefined) return true;
   if (classifiedAt.identity !== stat.identity || stat.size < classifiedAt.size) return true;
-  return folder === null && classifiedAt.version !== stat.version &&
+  return folder.kind === "notClassifiedYet" && classifiedAt.version !== stat.version &&
     classifiedAt.size < LONG_PREFIX_BYTES;
 }
 
@@ -58,22 +58,25 @@ export async function classifyPrefix(
     const prefix = Buffer.concat(pieces, offset);
     const complete = prefix.subarray(0, end === size ? end : prefix.lastIndexOf(NEWLINE) + 1);
     const cwd = classifier(complete.toString("utf8"));
-    if (cwd === false) return false;
-    if (cwd !== null) return localFolderKey(cwd) ?? false;
+    if (cwd === false) return NOT_A_SESSION;
+    if (cwd !== null) {
+      const key = localFolderKey(cwd);
+      return key === undefined ? NOT_A_SESSION : { kind: "startedIn", key };
+    }
     if (end === size) break;
   }
-  return null;
+  return NOT_CLASSIFIED_YET;
 }
 
-function edgeDigest(bytes: Buffer): string {
+function rewriteCheckDigest(bytes: Buffer): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-export async function readResumeEdge(read: ReadBytes, resume: Resume): Promise<Buffer | undefined> {
-  const { edge, offset } = resume;
-  if (!edge) return undefined;
-  const bytes = await read(offset - edge.length, edge.length);
-  return bytes.length === edge.length && edgeDigest(bytes) === edge.digest ? bytes : undefined;
+export async function readRewriteCheck(read: ReadBytes, resume: Resume): Promise<Buffer | undefined> {
+  const { rewriteCheck, offset } = resume;
+  if (!rewriteCheck) return undefined;
+  const bytes = await read(offset - rewriteCheck.length, rewriteCheck.length);
+  return bytes.length === rewriteCheck.length && rewriteCheckDigest(bytes) === rewriteCheck.digest ? bytes : undefined;
 }
 
 export async function feedLog(
@@ -82,17 +85,17 @@ export async function feedLog(
   resume: Resume,
   maxLineBytes: number,
   guard: () => void,
-  edge: Buffer = Buffer.alloc(0),
+  rewriteCheck: Buffer = Buffer.alloc(0),
 ): Promise<ContextUsage | null> {
   let position = resume.offset;
   let pending: Buffer[] = [];
   let pendingBytes = 0;
 
   function recordConsumed(bytes: Buffer): void {
-    const newEdge = bytes.subarray(Math.max(0, bytes.length - REWRITE_CHECK_BYTES));
-    const oldEdge = edge.subarray(Math.max(0, edge.length + newEdge.length - REWRITE_CHECK_BYTES));
-    edge = Buffer.concat([oldEdge, newEdge]);
-    resume.edge = { length: edge.length, digest: edgeDigest(edge) };
+    const newTail = bytes.subarray(Math.max(0, bytes.length - REWRITE_CHECK_BYTES));
+    const keptTail = rewriteCheck.subarray(Math.max(0, rewriteCheck.length + newTail.length - REWRITE_CHECK_BYTES));
+    rewriteCheck = Buffer.concat([keptTail, newTail]);
+    resume.rewriteCheck = { length: rewriteCheck.length, digest: rewriteCheckDigest(rewriteCheck) };
     resume.offset += bytes.length;
   }
 

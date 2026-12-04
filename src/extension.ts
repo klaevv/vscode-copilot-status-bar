@@ -56,13 +56,12 @@ function restartContextPolling(context: vscode.ExtensionContext) {
   async function poll() {
     if (reading) return;
     reading = true;
-    const usage = await readContextUsage(() => contextTimer === timerId).finally(() => {
+    const result = await readContextUsage(() => contextTimer === timerId).finally(() => {
       reading = false;
     });
     const pollingRestarted = contextTimer !== timerId;
-    const pollIncomplete = usage === undefined;
-    if (pollingRestarted || pollIncomplete || usage?.usedTokens === lastContext?.usedTokens) return;
-    lastContext = usage;
+    if (pollingRestarted || result.kind === "incomplete" || result.usage?.usedTokens === lastContext?.usedTokens) return;
+    lastContext = result.usage;
     renderContext();
   }
 }

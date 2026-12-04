@@ -134,6 +134,7 @@ function vsixProblems(vsix, { version }) {
     if (manifest.main !== "./dist/extension.js") problems.push(`main is ${manifest.main}`);
     if (manifest.scripts) problems.push("manifest has scripts");
     if (manifest.engines?.node) problems.push("manifest has engines.node");
+    if (manifest.dependencies) problems.push("manifest has dependencies");
   }
   return problems;
 }

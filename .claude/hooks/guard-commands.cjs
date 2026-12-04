@@ -260,9 +260,9 @@ function gitPush(words, at, branch) {
   const refspecs = positional.slice(1);
   if (refspecs.some((spec) => spec.startsWith("+") || spec.startsWith(":"))) return "force";
   if (refspecs.includes("tag") || refspecs.some(pushesTag)) return "publish";
-  const current = branch ?? "main"; // unknown: assume the worst
-  const targets = refspecs.length > 0 ? refspecs.map((spec) => spec.split(":").pop()) : [current];
-  const lands = (target) => MAIN_BRANCHES.has((target === "HEAD" ? current : target).replace(/^refs\/heads\//, ""));
+  const currentBranchOrAssumedMain = branch ?? "main";
+  const targets = refspecs.length > 0 ? refspecs.map((spec) => spec.split(":").pop()) : [currentBranchOrAssumedMain];
+  const lands = (target) => MAIN_BRANCHES.has((target === "HEAD" ? currentBranchOrAssumedMain : target).replace(/^refs\/heads\//, ""));
   return targets.some(lands) ? "main" : undefined;
 }
 

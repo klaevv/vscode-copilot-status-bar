@@ -39,9 +39,9 @@ const subdirectories = async (directory: string, list: ListDirectory) =>
     .reverse()
     .map((name) => path.join(directory, name));
 
-export function contextSources(home: string, localWindowChatDir: string | undefined): Source[] {
+export function contextSources(home: string, windowSessionRoot: string | undefined): Source[] {
   const chat: Source = {
-    root: localWindowChatDir,
+    root: windowSessionRoot,
     list: jsonLogs,
     maxBytes: MAX_CHAT_LOG_BYTES,
     maxLineBytes: MAX_CHAT_LINE_BYTES,

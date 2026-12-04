@@ -1,8 +1,21 @@
 import * as path from "node:path";
 import { ContextUsage } from "./types";
 
-// A folder key, true if stored for this window, false if not a session, null if unknown yet.
-export type LogFolder = string | boolean | null;
+export type LogFolder =
+  | { kind: "thisWindow" }
+  | { kind: "notASession" }
+  | { kind: "notClassifiedYet" }
+  | { kind: "startedIn"; key: string };
+
+export const THIS_WINDOW: LogFolder = { kind: "thisWindow" };
+export const NOT_A_SESSION: LogFolder = { kind: "notASession" };
+export const NOT_CLASSIFIED_YET: LogFolder = { kind: "notClassifiedYet" };
+
+export function sameFolder(a: LogFolder | undefined, b: LogFolder | undefined): boolean {
+  if (!a || !b) return a === b;
+  if (a.kind === "startedIn" && b.kind === "startedIn") return a.key === b.key;
+  return a.kind === b.kind;
+}
 
 export interface KnownLog {
   file: string;
@@ -21,7 +34,7 @@ export function localFolderKey(folder: string, platform = process.platform): str
 }
 
 function belongs(log: KnownLog, folders: ReadonlySet<string>): boolean {
-  return log.folder === true || (typeof log.folder === "string" && folders.has(log.folder));
+  return log.folder?.kind === "thisWindow" || (log.folder?.kind === "startedIn" && folders.has(log.folder.key));
 }
 
 function newestFirst(logs: KnownLog[]): KnownLog[] {
@@ -40,7 +53,7 @@ export function logsToStat(
   const files = new Set<string>();
   const mine: KnownLog[] = [];
   for (const log of logs) {
-    if (log.folder === undefined || log.folder === null || log.mtime === undefined) files.add(log.file);
+    if (log.folder === undefined || log.folder.kind === "notClassifiedYet" || log.mtime === undefined) files.add(log.file);
     else if (belongs(log, folders)) mine.push(log);
   }
   for (const log of newestFirst(mine).slice(0, hot)) files.add(log.file);

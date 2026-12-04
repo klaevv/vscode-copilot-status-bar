@@ -14,7 +14,7 @@ export interface LogFiles {
   available(): boolean;
   list(directory: string): Promise<string[]>;
   stat(file: string): Promise<LogStat>;
-  open(canonicalRoot: string, canonicalFile: string): Promise<OpenLog | undefined>;
+  openIfVerified(canonicalRoot: string, canonicalFile: string): Promise<OpenLog | undefined>;
   realpath(file: string): Promise<string>;
 }
 
@@ -49,7 +49,7 @@ export const nodeFiles: LogFiles = {
   available: supportsContextUsage,
   list: (directory) => fs.readdir(directory),
   stat: async (file) => logStat(await fs.stat(file, { bigint: true })),
-  open: async (root, file) => {
+  openIfVerified: async (root, file) => {
     if (!isWithinRoot(root, file)) return undefined;
     const noFollow = process.platform === "darwin" ? DARWIN_NOFOLLOW_ANY : constants.O_NOFOLLOW;
     const flags = constants.O_RDONLY | constants.O_NONBLOCK | noFollow;
@@ -117,7 +117,7 @@ export async function openSessionRoot(
       throwIfInactive();
       await requireInsideRootWithoutLinks(file);
       throwIfInactive();
-      const handle = await files.open(root, file).catch(() => undefined);
+      const handle = await files.openIfVerified(root, file).catch(() => undefined);
       if (!handle) throw new UnverifiedLog();
       try {
         if (!sameFileGrownOrEqual(await handle.stat())) throw new ChangedLog();
