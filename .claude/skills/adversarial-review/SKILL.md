@@ -26,8 +26,8 @@ A confirmed class 1 or 2 finding blocks, and so does a confirmed class 4 bug. Cl
 3. **Verify.** Dispatch one subagent with every finding, numbered, and the merge bar. It returns CONFIRMED, PLAUSIBLE or REFUTED for each, with evidence, a corrected class, and whether it blocks. Done when every finding has a verdict.
 4. **Fix.** For each blocking finding and each cheap class 3 or trivial class 5 fix: write a test that goes red on the bug, then fix it until it goes green. Docs-only fixes need no test. Run `npm run check`. Done when the check passes and each fix commit says what it fixed.
 5. **Re-review.** Dispatch one subagent with all three lenses on the fix commits only (`git show <commits>`), then verify its findings as in step 3. Repeat steps 4 and 5 until a round has no confirmed findings, at most three rounds in total. Bring anything still blocking after round three to the maintainer.
-6. **File.** Open one issue per unfixed CONFIRMED or PLAUSIBLE finding, with the evidence, a suggested fix, and labels (`bug`, `robustness`, `test-gap`, or `documentation`, plus an area label such as `context-tokens`). Drop REFUTED findings.
-7. **Record.** In the PR's Verification section, list the lenses, what blocked, the fix commits, what was refuted, and the issue numbers. Then follow AGENTS.md for pushing.
+6. **File.** Open one issue per unfixed CONFIRMED class 1 to 4 finding, with the evidence, a suggested fix, and labels (`bug`, `robustness`, or `test-gap`, plus an area label such as `context-tokens`). Do not file class 5 or PLAUSIBLE findings and drop REFUTED ones; list them in the PR's Verification section instead.
+7. **Record.** In the PR's Verification section, list the lenses, what blocked, the fix commits, what was refuted, the unfiled class 5 and PLAUSIBLE findings, and the issue numbers. Then follow AGENTS.md for pushing.
 
 ## Subagent rules
 
