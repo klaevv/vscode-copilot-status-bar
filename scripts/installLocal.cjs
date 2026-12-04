@@ -9,11 +9,15 @@ const DEFAULT_EDITOR_CLI = "code";
 const USAGE = "Usage: npm run install:local -- [--cli <editor command>] [--context-preview]";
 
 function editorCli(argv, env) {
-  const joined = argv.find((arg) => arg.startsWith("--cli="));
-  const index = argv.indexOf("--cli");
-  const given = joined !== undefined || index >= 0;
-  const value = joined ? joined.slice("--cli=".length) : index >= 0 ? argv[index + 1] : env.EDITOR_CLI;
-  if (!given && value === undefined) return DEFAULT_EDITOR_CLI;
+  let cli;
+  for (let index = 0; index < argv.length; index++) {
+    const arg = argv[index];
+    if (arg === "--context-preview") continue;
+    if (cli !== undefined || (arg !== "--cli" && !arg.startsWith("--cli="))) throw new Error(USAGE);
+    cli = arg === "--cli" ? argv[++index] : arg.slice("--cli=".length);
+    if (!cli || cli.startsWith("-")) throw new Error(USAGE);
+  }
+  const value = cli ?? env.EDITOR_CLI ?? DEFAULT_EDITOR_CLI;
   if (!value || value.startsWith("-")) throw new Error(USAGE);
   return value;
 }

@@ -231,6 +231,13 @@ test("a Claude session from a folder sharing the directory name is ignored", asy
   assert.equal(await read(), 111);
 });
 
+test("a missing Claude project directory does not hide another open folder's reply", async (t) => {
+  const { claude, read } = setup(t);
+  folders = [path.resolve("/work/no-project"), workspace];
+  claude("valid", workspace, 111, 1);
+  assert.equal(await read(), 111);
+});
+
 test("no log is opened once context usage has been turned off", async (t) => {
   const { read, copilot } = setup(t);
   copilot("a", workspace, 111, 1);
@@ -343,8 +350,8 @@ test("a growing log is read from where the last poll stopped", async (t) => {
 
   fs.appendFileSync(copilotLog("a"), lines([usageRecord(222, 2)]) + '{"type":"session.usage_rec');
   assert.equal(await read(), 222);
-  assert.deepEqual(readsOf(copilotLog("a")).map((r) => r.start), [before - 64, before],
-    "read the saved rewrite check and the appended bytes, without classifying the log again");
+  assert.deepEqual(readsOf(copilotLog("a")).map((r) => r.start), [0, before - 64, before],
+    "check membership before reading the saved rewrite check and the appended bytes");
 });
 
 test("a log rewritten in place is read again from the start", async (t) => {
@@ -378,6 +385,19 @@ test("a replacement from another folder is classified without reading its payloa
   assert.deepEqual(readsOf(current), [{ file: current, start: 0, length: 16 * 1024 }]);
 });
 
+test("a grown agent log rewritten for another workspace only has its prefix checked", async (t) => {
+  const { read, copilot, copilotLog, usageRecord } = setup(t);
+  copilot("fallback", workspace, 111, 1);
+  copilot("current", workspace, 222, 2);
+  assert.equal(await read(), 222);
+  const file = copilotLog("current");
+  copilot("current", path.resolve("/work/elsewhere"), 333, 3);
+  fs.appendFileSync(file, JSON.stringify({ data: "x".repeat(32 * 1024) }) + "\n" + lines([usageRecord(444, 4)]));
+  reads = [];
+  assert.equal(await read(), 111);
+  assert.deepEqual(readsOf(file), [{ file, start: 0, length: 16 * 1024 }]);
+});
+
 test("a replacement after classification is not shown and is classified again", async (t) => {
   const { home, read, copilot, copilotLog } = setup(t);
   copilot("fallback", workspace, 111, 1);
@@ -397,6 +417,22 @@ test("a replacement after classification is not shown and is classified again", 
   assert.equal(readsOf(current).length, 1, "the new file gets its own classification");
 });
 
+test("a same-file rewrite between classification and opening the payload is retried", async (t) => {
+  const { read, copilot, copilotLog } = setup(t);
+  copilot("fallback", workspace, 111, 1);
+  copilot("current", workspace, 222, 2);
+  const current = copilotLog("current");
+  let opens = 0;
+  beforeOpen = (file) => {
+    if (file !== current || ++opens !== 2) return;
+    copilot("current", path.resolve("/work/elsewhere"), 333, 3);
+    fs.appendFileSync(current, "\n".repeat(32 * 1024));
+  };
+  assert.equal(await read(), undefined);
+  assert.equal(readsOf(current).length, 1, "the payload read is refused after the file version changes");
+  assert.equal(await read(), 111);
+});
+
 test("a write during a payload read keeps the result up to the polled size", async (t) => {
   const { read, copilot, copilotLog, usageRecord } = setup(t);
   copilot("fallback", workspace, 111, 1);
@@ -412,7 +448,8 @@ test("a write during a payload read keeps the result up to the polled size", asy
   afterRead = () => {};
   reads = [];
   assert.equal(await read(), 444);
-  assert.ok(readsOf(current).every((r) => r.start > 0), "the appended record is read from where the last poll stopped");
+  assert.equal(readsOf(current)[0].start, 0, "the current header establishes workspace membership");
+  assert.ok(readsOf(current).slice(1).every((r) => r.start > 0), "the appended record resumes from the saved position");
 });
 
 test("a full scan notices when an excluded path is rewritten for this folder", async (t) => {
@@ -687,7 +724,62 @@ test("a directory listing timeout still allows refreshing previously discovered 
   await started.promise;
   t.mock.timers.tick(100);
   assert.deepEqual(await next, { kind: "incomplete", usage: { usedTokens: 222, at: 2000, source: "VS Code chat" } });
+  chat("chat", [{ promptTokens: 333, modelState: { completedAt: 3000 } }]);
+  assert.deepEqual(await poll(), { kind: "incomplete", usage: { usedTokens: 333, at: 3000, source: "VS Code chat" } });
   listing.resolve([]);
+});
+
+test("a newly seen agent log with a failed stat keeps the verified fallback partial through backoff", async (t) => {
+  enableCopilotPreview(t);
+  let blocked = true;
+  const { chat, copilot, poll } = setup(t, {
+    ...files,
+    stat: async (file) => {
+      if (blocked && file.endsWith("events.jsonl")) throw Object.assign(new Error(), { code: "EACCES" });
+      return files.stat(file);
+    },
+  });
+  chat("older", [{ promptTokens: 111, modelState: { completedAt: 1000 } }]);
+  copilot("latest", workspace, 222, 2);
+  const partial = { kind: "incomplete", usage: { usedTokens: 111, at: 1000, source: "VS Code chat" } };
+  assert.deepEqual(await poll(), partial);
+  assert.deepEqual(await poll(), partial);
+  blocked = false;
+  assert.deepEqual(await poll(), partial);
+  assert.deepEqual(await poll(), { kind: "usage", usage: { usedTokens: 222, at: 2000, source: "Copilot agent" } });
+});
+
+test("a failed agent header open stays incomplete during retry backoff", async (t) => {
+  enableCopilotPreview(t);
+  const { chat, copilot, poll } = setup(t);
+  let blocked = true;
+  beforeOpen = (file) => {
+    if (blocked && file.endsWith("events.jsonl")) throw Object.assign(new Error(), { code: "EACCES" });
+  };
+  chat("older", [{ promptTokens: 111, modelState: { completedAt: 1000 } }]);
+  copilot("latest", workspace, 222, 2);
+  const partial = { kind: "incomplete", usage: { usedTokens: 111, at: 1000, source: "VS Code chat" } };
+  assert.deepEqual(await poll(), partial);
+  assert.deepEqual(await poll(), partial);
+  blocked = false;
+  assert.deepEqual(await poll(), partial);
+  assert.equal((await poll()).usage.usedTokens, 222);
+});
+
+test("healthy logs use the remaining stat slot without backing each other off", async (t) => {
+  enableCopilotPreview(t);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const io = createSessionIO(100);
+  const stalled = [Promise.withResolvers(), Promise.withResolvers()];
+  const timeouts = stalled.map(({ promise }, index) =>
+    assert.rejects(io(`stalled-${index}`, () => {}, () => promise), SessionIOUnavailable));
+  t.mock.timers.tick(100);
+  await Promise.all(timeouts);
+  const { chat, poll } = setup(t, files, undefined, io);
+  chat("older", [{ promptTokens: 111, modelState: { completedAt: 1000 } }]);
+  chat("latest", [{ promptTokens: 222, modelState: { completedAt: 2000 } }]);
+  assert.deepEqual(await poll(), { kind: "usage", usage: { usedTokens: 222, at: 2000, source: "VS Code chat" } });
+  for (const { resolve } of stalled) resolve();
 });
 
 test("a directory verification I/O error keeps known logs and reports incomplete usage", async (t) => {
@@ -901,7 +993,8 @@ test("a long line still being written is skipped across polls", async (t) => {
   fs.appendFileSync(file, 'x"\n' + lines([usageRecord(222, 2)]));
   reads = [];
   assert.equal(await read(), 222);
-  assert.ok(readsOf(file).every((r) => r.start >= written - 64), "only the new bytes are read");
+  assert.equal(readsOf(file)[0].length, 16 * 1024, "membership is checked in the prefix");
+  assert.ok(readsOf(file).slice(1).every((r) => r.start >= written - 64), "the payload read resumes from the saved position");
 });
 
 test("a VS Code chat snapshot longer than an agent line is read", async (t) => {

@@ -16,6 +16,10 @@ test("install:local rejects a --cli without a command", () => {
   assert.throws(() => editorCli(["--cli="], {}), /Usage/);
 });
 
+test("install:local rejects an unrecognized flag before it can replace the preview", () => {
+  assert.throws(() => editorCli(["--context-preveiw"], {}), /Usage/);
+});
+
 test("install:local forces the install, because a test build shares the installed version", () => {
   assert.deepEqual(installArgs("/x/local.vsix"), ["--install-extension", "/x/local.vsix", "--force"]);
 });

@@ -22,6 +22,11 @@ export class UnverifiedLog extends Error {}
 export class DiscoveryLimit extends Error {}
 export class SessionIOUnavailable extends Error {}
 
+export function isMissingSessionPath(error: unknown): boolean {
+  const code = error instanceof Error ? (error as NodeJS.ErrnoException).code : undefined;
+  return code === "ENOENT" || code === "ENOTDIR";
+}
+
 const SESSION_IO_TIMEOUT_MS = 5000;
 const MAX_PENDING_SESSION_IO = 3;
 export const SESSION_STAT_CONCURRENCY = MAX_PENDING_SESSION_IO - 1;
@@ -29,7 +34,7 @@ export const SESSION_STAT_CONCURRENCY = MAX_PENDING_SESSION_IO - 1;
 export function createSessionIO(timeoutMs = SESSION_IO_TIMEOUT_MS) {
   const pending = new Set<string>();
 
-  return async function run<T>(
+  async function run<T>(
     file: string,
     throwIfInactive: () => void,
     operation: (guard: () => void) => Promise<T>,
@@ -61,7 +66,8 @@ export function createSessionIO(timeoutMs = SESSION_IO_TIMEOUT_MS) {
       clearTimeout(timer);
     });
     return Promise.race([work, deadline]);
-  };
+  }
+  return Object.assign(run, { availableSlots: () => MAX_PENDING_SESSION_IO - pending.size });
 }
 
 export type SessionIO = ReturnType<typeof createSessionIO>;
@@ -165,8 +171,8 @@ export async function openSessionRoot(
   entryLimit = 4096,
   io = sessionIO(),
 ): Promise<SessionRoot | undefined> {
-  const root = await io(directory, throwIfInactive, () => files.realpath(directory)).catch((error: NodeJS.ErrnoException) => {
-    if (error.code !== "ENOENT" && error.code !== "ENOTDIR") throw error;
+  const root = await io(directory, throwIfInactive, () => files.realpath(directory)).catch((error: unknown) => {
+    if (!isMissingSessionPath(error)) throw error;
     return undefined;
   });
   if (!root) return undefined;
@@ -184,16 +190,19 @@ export async function openSessionRoot(
   return {
     path: root,
     get limited() { return limited; },
-    list: (directory) => io(directory, throwIfInactive, async (guard) => {
+    list: (directory) => io(`list:${directory}`, throwIfInactive, async (guard) => {
       if (limited) return [];
       try {
         await requireInsideRootWithoutLinks(directory, guard);
       } catch (error) {
-        if (error instanceof UnverifiedLog) return [];
+        if (error instanceof UnverifiedLog || isMissingSessionPath(error)) return [];
         throw error;
       }
       guard();
-      const names = await files.list(directory, remainingEntries, guard);
+      const names = await files.list(directory, remainingEntries, guard).catch((error: unknown) => {
+        if (!isMissingSessionPath(error)) throw error;
+        return [];
+      });
       guard();
       const admitted = names.slice(0, remainingEntries);
       limited = names.length > remainingEntries;
@@ -217,7 +226,7 @@ export async function openSessionRoot(
       if (!handle) throw new UnverifiedLog();
       try {
         guard();
-        if (!sameFileGrownOrEqual(await handle.stat())) throw new ChangedLog();
+        if ((await handle.stat()).version !== expected.version) throw new ChangedLog();
         guard();
         const result = await consume(async (start, length) => {
           guard();

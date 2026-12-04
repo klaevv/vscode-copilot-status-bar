@@ -99,11 +99,12 @@ test("a working directory that is not a plain absolute path excludes the log", a
   assert.deepEqual(await classifyPrefix(read, bytes.length, () => null), { kind: "notClassifiedYet" });
 });
 
-test("a classification holds while the same file only grows", () => {
+test("a growing file must reestablish its workspace classification", () => {
   const at = stat(100);
   const app = { kind: "startedIn", key: "/work/app" };
   const unknown = { kind: "notClassifiedYet" };
-  assert.equal(needsClassifying(app, at, stat(200)), false);
+  assert.equal(needsClassifying(app, at, stat(100)), false);
+  assert.equal(needsClassifying(app, at, stat(200)), true);
   assert.equal(needsClassifying(app, at, stat(50)), true);
   assert.equal(needsClassifying(app, at, stat(200, "1:2")), true);
   assert.equal(needsClassifying(undefined, at, stat(100)), true);

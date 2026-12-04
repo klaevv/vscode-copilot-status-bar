@@ -15,7 +15,7 @@ import {
   THIS_WINDOW,
 } from "./contextSelection";
 import {
-  DiscoveryLimit, LogFiles, nodeFiles, openSessionRoot, SESSION_STAT_CONCURRENCY,
+  DiscoveryLimit, isMissingSessionPath, LogFiles, nodeFiles, openSessionRoot, SESSION_STAT_CONCURRENCY,
   sessionIO, SessionIOUnavailable, SessionRoot, UnverifiedLog,
 } from "./logFiles";
 import {
@@ -50,8 +50,7 @@ interface Entry extends KnownLog {
   failures?: number;
   retryAt?: number;
   classifiedAt?: LogStat;
-  mayHaveUsage?: boolean;
-  ioUnavailable?: boolean;
+  retryIncomplete?: boolean;
 }
 
 interface Tail {
@@ -148,12 +147,12 @@ export function createContextReader(
     if (source.classify) delete entry.folder;
   }
 
-  function deferLog(entry: Entry, source: Source, poll: number, error: unknown): void {
+  function deferLog(entry: Entry, source: Source, poll: number, incomplete: boolean): void {
     invalidate(entry, source);
     const failures = (entry.failures ?? 0) + 1;
     entry.failures = failures;
     entry.retryAt = poll + Math.min(2 ** (failures - 1), MAX_RETRY_BACKOFF_POLLS);
-    entry.ioUnavailable = error instanceof SessionIOUnavailable;
+    entry.retryIncomplete = incomplete;
   }
 
   // Brings a source's known file sizes, times, and folders up to date. Reports
@@ -190,8 +189,9 @@ export function createContextReader(
     const firstLook = new Set(due.filter((entry) => !entry.stat && entry.failures === undefined).map((entry) => entry.file));
     const plannedStats = [...new Set([...firstLook, ...logsToStat(due, folders, fullScan, HOT_LOGS_PER_SOURCE)])];
     const toStat = fullScan ? plannedStats : plannedStats.slice(0, STAT_LIMIT_BETWEEN_FULL_SCANS);
-    let changed = listingFailed || plannedStats.length > toStat.length;
-    await forEachLimited(toStat, SESSION_STAT_CONCURRENCY, async (file) => {
+    const statConcurrency = Math.min(SESSION_STAT_CONCURRENCY, io.availableSlots());
+    let changed = listingFailed || plannedStats.length > toStat.length || (statConcurrency === 0 && toStat.length > 0);
+    await forEachLimited(toStat, statConcurrency, async (file) => {
       guard();
       const entry = entries.get(file) as Entry;
       try {
@@ -200,9 +200,10 @@ export function createContextReader(
         delete entry.retryAt;
       } catch (error) {
         if (error instanceof PollSuperseded) throw error;
-        deferLog(entry, source, poll, error);
-        changed ||= entry.ioUnavailable === true ||
-          (copilotOnly && (entry.mayHaveUsage === true || entry.folder?.kind === "thisWindow"));
+        const incomplete = error instanceof SessionIOUnavailable ||
+          (copilotOnly && !isMissingSessionPath(error) && !(error instanceof UnverifiedLog));
+        deferLog(entry, source, poll, incomplete);
+        changed ||= incomplete;
       }
     });
 
@@ -223,8 +224,9 @@ export function createContextReader(
         } catch (error) {
           if (error instanceof PollSuperseded) throw error;
           if (error instanceof UnverifiedLog || error instanceof SessionIOUnavailable) {
-            deferLog(entry, source, poll, error);
-            changed ||= copilotOnly || entry.ioUnavailable === true;
+            const incomplete = copilotOnly || error instanceof SessionIOUnavailable;
+            deferLog(entry, source, poll, incomplete);
+            changed ||= incomplete;
             continue;
           }
           if (error instanceof ChangedLog || error instanceof OverBudget) {
@@ -233,20 +235,17 @@ export function createContextReader(
             continue;
           }
           if (copilotOnly) {
-            entry.mayHaveUsage = true;
-            deferLog(entry, source, poll, error);
+            deferLog(entry, source, poll, true);
             changed = true;
             continue;
           }
           entry.folder = NOT_CLASSIFIED_YET;
         }
         if (!sameFolder(entry.folder, previousFolder)) tails.delete(file);
-        entry.mayHaveUsage = entry.folder.kind === "startedIn" && folders.has(entry.folder.key);
         entry.classifiedAt = stat;
       }
     }
-    changed ||= [...entries.values()].some((entry) => entry.retryAt !== undefined &&
-      (entry.ioUnavailable || (copilotOnly && (entry.mayHaveUsage === true || entry.folder?.kind === "thisWindow"))));
+    changed ||= [...entries.values()].some((entry) => entry.retryAt !== undefined && entry.retryIncomplete);
     return { candidates: recentLogs([...entries.values()], folders), changed };
   }
 
@@ -340,14 +339,14 @@ export function createContextReader(
         for (const [index, file] of candidates.entries()) {
           const entry = state.entries.get(file);
           if (!entry) continue;
-          entry.mayHaveUsage = true;
           let tail: Tail | undefined;
           try {
             tail = await readUsage(root, entry, state.source, guard);
           } catch (error) {
             if (error instanceof UnverifiedLog || error instanceof SessionIOUnavailable) {
-              deferLog(entry, state.source, poll, error);
-              incomplete ||= copilotOnly || entry.ioUnavailable === true;
+              const retryIncomplete = copilotOnly || error instanceof SessionIOUnavailable;
+              deferLog(entry, state.source, poll, retryIncomplete);
+              incomplete ||= retryIncomplete;
               continue;
             }
             if (!(error instanceof ChangedLog)) throw error;
