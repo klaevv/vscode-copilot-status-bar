@@ -70,6 +70,7 @@ Copilot, Claude, and Codex. It matches agent sessions to open local folders.
 In a desktop window without a folder, it checks VS Code’s shared empty-window
 chat logs.
 It checks older sessions again during a full scan about once a minute.
+A full scan drops sessions that have left the scanned folders or days.
 Switching chats does not move the figure. A new chat can have no saved usage
 until its first reply. A stale label means some sessions could not be checked.
 The best verified count can still update as readable sessions record newer replies,

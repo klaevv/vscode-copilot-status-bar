@@ -1280,7 +1280,7 @@ test("a failed stat of an omitted cached log keeps the poll incomplete", async (
   assert.equal((await poll()).kind, "incomplete");
 });
 
-test("unlisted logs that still exist yield their slots to listed logs only on a full scan", async (t) => {
+test("unlisted logs are kept on hot polls and dropped on a full scan, freeing slots for listed logs", async (t) => {
   let hidden = false;
   const { chat, home, poll } = setup(t, {
     ...files,
