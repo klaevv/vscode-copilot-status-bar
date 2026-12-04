@@ -12,25 +12,11 @@ const { options: buildOptions } = require("../scripts/build.cjs");
 const ES_EDITION_BY_NODE_MAJOR = { 18: "ES2022" };
 const NODE_MAJOR_BY_VSCODE_MINOR = { "1.85": 18 };
 
+const JSON_STRING = String.raw`"(?:[^"\\]|\\.)*"`;
+
 function withoutJsoncExtras(text) {
-  let result = "";
-  for (let i = 0; i < text.length; i++) {
-    const char = text[i];
-    if (char === '"') {
-      let end = i + 1;
-      while (text[end] !== '"') end += text[end] === "\\" ? 2 : 1;
-      result += text.slice(i, end + 1);
-      i = end;
-    } else if (text.startsWith("//", i)) {
-      while (i < text.length && text[i] !== "\n") i++;
-      result += "\n";
-    } else if (text.startsWith("/*", i)) {
-      i = text.indexOf("*/", i) + 1;
-    } else {
-      result += char;
-    }
-  }
-  return result.replace(/,(\s*[}\]])/g, "$1");
+  const withoutComments = text.replace(new RegExp(`(${JSON_STRING})|//[^\\n]*|/\\*[\\s\\S]*?\\*/`, "g"), (_, string) => string ?? " ");
+  return withoutComments.replace(new RegExp(`(${JSON_STRING})|,(\\s*[}\\]])`, "g"), (_, string, closer) => string ?? closer);
 }
 
 function readTsconfig() {
@@ -87,4 +73,14 @@ test("tsconfig comments, trailing commas, and lowercase editions are read", () =
   const text = '{ // note\n "compilerOptions": { "target": "es2022", /* x */ "lib": ["es2022",], }, }';
   assert.deepEqual(JSON.parse(withoutJsoncExtras(text)).compilerOptions, { target: "es2022", lib: ["es2022"] });
   assert.equal(JSON.parse(withoutJsoncExtras('{"a": "//not a comment"}')).a, "//not a comment");
+});
+
+test("a comma inside a string value is not mistaken for a trailing comma", () => {
+  assert.equal(JSON.parse(withoutJsoncExtras('{"a": ",}", "b": [1,/* x */],}')).a, ",}");
+});
+
+test("an unterminated comment or string ends in a parse error instead of a hang", () => {
+  for (const text of ['{"a": 1 /* oops', '{"a": "oops']) {
+    assert.throws(() => JSON.parse(withoutJsoncExtras(text)), SyntaxError);
+  }
 });
