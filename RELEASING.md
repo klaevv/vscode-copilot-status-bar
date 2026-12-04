@@ -9,7 +9,7 @@ publishing token is stored.
 
 vsce and ovsx run with those credentials, so their locked dependencies are part
 of what is trusted. `vsce publish --packagePath` uploads whatever it is given:
-publish only a `.vsix` that `npm run package` built and checked.
+Publish the `.vsix` built and checked by `npm run package`.
 
 Whoever can push a `v*.*.*` tag chooses the commit, and so the workflow file,
 that runs. Keep creation limited to the maintainer and the configured release
@@ -115,9 +115,8 @@ hand, tag the merge commit with the [Manual release](#manual-release) steps.
 1. In a pull request, run `npm version <version> --no-git-tag-version --ignore-scripts`
    to update the manifest and lockfile. Move the **Unreleased** entries in
    `CHANGELOG.md` under a `## <version>` heading,
-   leaving an empty **Unreleased** above it. Keep each
-   `<!-- context-usage:start -->` and `<!-- context-usage:end -->` pair with
-   the lines it wraps. Run `npm run check` and `npm run package`, then merge.
+   leaving an empty **Unreleased** above it. Run `npm run check` and
+   `npm run package`, then merge.
 2. Tag the merge commit on `main` and push the tag. An annotated tag is
    enough; `git tag -s` signs it if you have signing set up.
 

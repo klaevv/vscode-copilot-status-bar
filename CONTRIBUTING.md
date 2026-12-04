@@ -46,17 +46,19 @@ and select **Use VS Code's Version** with **TypeScript: Select TypeScript Versio
 Editor diagnostics may differ from the workspace compiler. Use `npm run check`
 to verify what CI will check.
 
-Press `F5` to launch an Extension Development Host with a development build,
-which includes the experimental context usage. `npm run package` builds and
-checks the Marketplace `.vsix`, which leaves it out; see
-the [invariants](ARCHITECTURE.md#invariants).
+Press `F5` to launch an Extension Development Host. Run `npm run package` to
+build and check the Marketplace VSIX.
 
-To try the current checkout in your everyday editor, run `npm run install:local`
-and then **Developer: Reload Window**. It packages the Marketplace build and
-installs it over the installed copy with `--force`, because a test build shares
-the installed version number and the editor would otherwise keep the old one.
-It calls `code`; pass `-- --cli <command>` or set `EDITOR_CLI` for another
-editor, such as `code-insiders` or `cursor`.
+To install the current build locally, run `npm run install:local` and then
+**Developer: Reload Window**. Pass `--cli <command>` after the npm argument
+separator or set `EDITOR_CLI` to choose a different editor.
+
+Test context usage on macOS and Linux with a fresh disposable workspace.
+Enable `copilotStatusBar.showContextUsage` in User Settings and compare the
+exact tooltip count and source with the producer record after it is saved.
+Also test a second workspace, overlapping chats, an unanswered new chat,
+and toggling the setting off. Record editor and provider versions. Use
+disposable prompts and include only sanitized fixture data in test evidence.
 
 ## Making a change
 

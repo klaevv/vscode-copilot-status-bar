@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
 import { formatContextUsage, formatResetDate, formatQuotaUsage, highlightFor, resetText } from "./quotaFormatting";
-import { ContextUsage, DisplayMode, QuotaSnapshot, QuotaViewState } from "./types";
+import { ContextDisplay, ContextStatus, DisplayMode, QuotaSnapshot, QuotaViewState } from "./types";
 import type { Thresholds } from "./quotaFormatting";
 
 const STATUS_BAR_PRIORITY = 100;
@@ -21,22 +21,22 @@ export class StatusBar {
     this.item.dispose();
   }
 
-  update(state: QuotaViewState, displayMode: DisplayMode, context: ContextUsage | null, thresholds: Thresholds) {
+  update(state: QuotaViewState, displayMode: DisplayMode, context: ContextDisplay | null, thresholds: Thresholds, contextStatus?: ContextStatus) {
     switch (state.kind) {
       case "signedOut":
         this.item.text = `$(github) Sign in${contextSegment(context)}`;
-        this.item.tooltip = `Sign in to GitHub to show Copilot premium request quota.${contextLine(context)}`;
+        this.item.tooltip = `Sign in to GitHub to show Copilot premium request quota.${contextLine(context, contextStatus)}`;
         this.item.command = "copilotStatusBar.signIn";
         this.item.backgroundColor = undefined;
         break;
       case "unavailable":
         this.item.text = `$(github) Copilot —${contextSegment(context)}`;
-        this.item.tooltip = `Copilot quota unavailable. Run 'Copilot Status Bar: Show Log' for details, or click to retry.${contextLine(context)}`;
+        this.item.tooltip = `Copilot quota unavailable. Run 'Copilot Status Bar: Show Log' for details, or click to retry.${contextLine(context, contextStatus)}`;
         this.item.command = "copilotStatusBar.refresh";
         this.item.backgroundColor = undefined;
         break;
       case "ok":
-        this.renderSnapshot(state.snapshot, state.stale, displayMode, context, thresholds);
+        this.renderSnapshot(state.snapshot, state.stale, displayMode, context, thresholds, contextStatus);
         break;
     }
     this.item.show();
@@ -46,13 +46,14 @@ export class StatusBar {
     snapshot: QuotaSnapshot,
     stale: boolean,
     displayMode: DisplayMode,
-    context: ContextUsage | null,
+    context: ContextDisplay | null,
     thresholds: Thresholds,
+    contextStatus?: ContextStatus,
   ) {
     const label = formatQuotaUsage(snapshot, displayMode);
     const staleSuffix = stale ? " (stale)" : "";
     this.item.text = `$(github) Premium ${label}${staleSuffix}${contextSegment(context)} · resets ${resetText(snapshot.resetDate, snapshot.resetDateHasTime)}`;
-    this.item.tooltip = renderTooltip(snapshot, stale, label, context);
+    this.item.tooltip = renderTooltip(snapshot, stale, label, context, contextStatus);
     this.item.command = "copilotStatusBar.showUsage";
 
     const highlight = snapshot.unlimited ? "none" : highlightFor(snapshot.percentUsed, thresholds);
@@ -61,19 +62,31 @@ export class StatusBar {
   }
 }
 
-function contextSegment(context: ContextUsage | null): string {
-  return context ? ` · ${formatContextUsage(context)}` : "";
+function contextSegment(context: ContextDisplay | null): string {
+  return context ? ` · ${formatContextUsage(context)}${context.stale ? " (stale)" : ""}` : "";
 }
 
-function contextLine(context: ContextUsage | null): string {
-  return context ? `\n\nLatest reply context: ${context.usedTokens.toLocaleString()} tokens` : "";
+function contextLine(context: ContextDisplay | null, status?: ContextStatus): string {
+  if (context) {
+    const label = context.stale ? "Last known reply context (stale)" : "Latest reply context";
+    const source = context.source ? ` · ${context.source}` : "";
+    const time = context.at === undefined ? "" : ` · ${new Date(context.at).toLocaleString()}`;
+    return `\n\n${label}: ${context.usedTokens.toLocaleString()} tokens${source}${time}`;
+  }
+  const statusText: Record<ContextStatus, string> = {
+    waiting: "Waiting for a supported reply with context usage.",
+    unavailable: "Context usage is temporarily unavailable.",
+    unsupported: "Context usage requires macOS 11 or later, or Linux.",
+  };
+  return status ? `\n\n${statusText[status]}` : "";
 }
 
 function renderTooltip(
   snapshot: QuotaSnapshot,
   stale: boolean,
   usage: string,
-  context: ContextUsage | null,
+  context: ContextDisplay | null,
+  contextStatus?: ContextStatus,
 ): vscode.MarkdownString {
   const md = new vscode.MarkdownString(undefined, true);
   md.appendMarkdown("**Copilot premium request quota**\n\n");
@@ -89,7 +102,8 @@ function renderTooltip(
   md.appendMarkdown(
     snapshot.resetDate ? `Resets: ${formatResetDate(snapshot.resetDate, snapshot.resetDateHasTime)}\n\n` : "Reset date unknown\n\n",
   );
-  if (context) md.appendMarkdown(`${contextLine(context).trim()}\n\n`);
+  const contextText = contextLine(context, contextStatus);
+  if (contextText) md.appendMarkdown(`${contextText.trim()}\n\n`);
   if (stale) {
     md.appendMarkdown("_Last refresh failed — showing most recently known values._\n\n");
   }

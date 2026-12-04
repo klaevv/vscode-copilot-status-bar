@@ -4,13 +4,6 @@ const zlib = require("node:zlib");
 
 const CONTEXT_SETTING = "copilotStatusBar.showContextUsage";
 
-const CONTEXT_MODULES = ["contextParser", "contextReader", "contextSelection", "contextSources", "logFiles", "sessionLog"];
-
-// Checked in every packaged text file, in case context code is inlined under another name.
-const CONTEXT_MARKERS = [
-  CONTEXT_SETTING, "showContextUsage", "session-state", ".claude", ".codex", "/proc/self/fd", "O_NOFOLLOW", "context-usage:",
-];
-
 // As vsce names them: the readme and changelog lowercased, LICENSE with .txt.
 const PACKAGE_FILES = [
   "[Content_Types].xml",
@@ -26,12 +19,9 @@ const PACKAGE_FILES = [
 
 const LIMITS = {
   "extension/media/icon.png": 50 * 1024,
-  "extension/dist/extension.js": 32 * 1024,
+  "extension/dist/extension.js": 64 * 1024,
 };
 const VSIX_LIMIT = 100 * 1024;
-
-const README_START = "<!-- context-usage:start -->";
-const README_END = "<!-- context-usage:end -->";
 
 function marketplaceManifest(manifest) {
   const copy = structuredClone(manifest);
@@ -41,33 +31,7 @@ function marketplaceManifest(manifest) {
   // The Node.js that builds the package; the extension runs on VS Code's own.
   delete copy.engines?.node;
   copy.main = "./dist/extension.js";
-  const properties = copy.contributes?.configuration?.properties;
-  if (!properties || !Object.hasOwn(properties, CONTEXT_SETTING)) {
-    throw new Error(`package.json has no ${CONTEXT_SETTING} setting to remove`);
-  }
-  delete properties[CONTEXT_SETTING];
   return copy;
-}
-
-function withoutContextBlocks(text) {
-  const lines = text.split(/\r?\n/);
-  const kept = [];
-  let inside = false;
-  for (const line of lines) {
-    const marker = line.trim();
-    if (marker === README_START) {
-      if (inside) throw new Error("context-usage block opened twice");
-      inside = true;
-    } else if (marker === README_END) {
-      if (!inside) throw new Error("context-usage block closed without opening");
-      inside = false;
-    } else if (!inside) {
-      kept.push(line);
-    }
-  }
-  if (inside) throw new Error("context-usage block is not closed");
-  const emptyUnreleasedSection = /^## Unreleased[ \t]*\n\n(?=## )/m;
-  return kept.join("\n").replace(/\n{3,}/g, "\n\n").replace(emptyUnreleasedSection, "");
 }
 
 // Stored and deflated entries only, which is what vsce writes.
@@ -113,16 +77,6 @@ function vsixProblems(vsix, { version }) {
   if (vsix.length > VSIX_LIMIT) problems.push(`package is ${vsix.length} bytes, over ${VSIX_LIMIT}`);
 
   const text = (name) => entries.get(name)?.toString("utf8") ?? "";
-  const bundle = text("extension/dist/extension.js");
-  for (const module of CONTEXT_MODULES) {
-    if (bundle.includes(`// src/${module}.ts`)) problems.push(`bundle contains ${module}`);
-  }
-  for (const name of names.filter((entry) => !entry.endsWith(".png"))) {
-    for (const marker of CONTEXT_MARKERS) {
-      if (text(name).includes(marker)) problems.push(`${name} contains "${marker}"`);
-    }
-  }
-
   let manifest;
   try {
     manifest = JSON.parse(text("extension/package.json"));
@@ -135,16 +89,17 @@ function vsixProblems(vsix, { version }) {
     if (manifest.scripts) problems.push("manifest has scripts");
     if (manifest.engines?.node) problems.push("manifest has engines.node");
     if (manifest.dependencies) problems.push("manifest has dependencies");
+    const setting = manifest.contributes?.configuration?.properties?.[CONTEXT_SETTING];
+    if (setting?.type !== "boolean" || setting.default !== false || setting.scope !== "application") {
+      problems.push("context setting must be an application-wide opt-in");
+    }
   }
   return problems;
 }
 
 module.exports = {
-  CONTEXT_MARKERS,
-  CONTEXT_MODULES,
   PACKAGE_FILES,
   marketplaceManifest,
-  withoutContextBlocks,
   readZip,
   vsixProblems,
 };

@@ -11,6 +11,7 @@ quota and reset countdown visible in the status bar.
 - Get a yellow status bar at 80% used and a red one at 90% used in either display
   mode, or move those thresholds with the settings below.
 - Keep the countdown current without making extra network requests.
+- Optionally show the latest reply’s context token count beside the quota.
 - Reuse your existing VS Code GitHub sign-in, with an explicit sign-in command
   available when needed.
 
@@ -43,6 +44,7 @@ without notice.
 | `copilotStatusBar.displayMode` | `Used` | Show the percentage of quota used (`Used`) or remaining (`Remaining`). |
 | `copilotStatusBar.yellowThresholdPercent` | `80` | Whole percent of quota used (1–100) at which the status bar turns yellow. |
 | `copilotStatusBar.redThresholdPercent` | `90` | Whole percent of quota used (1–100) at which the status bar turns red. |
+| `copilotStatusBar.showContextUsage` | `false` | Show the latest reply’s context token count. Reads local session logs when enabled. |
 
 The yellow threshold must be lower than the red one. If it is not, or a value is
 not a whole number from 1 to 100, both thresholds use their defaults.
@@ -51,74 +53,38 @@ To open these settings, run **Copilot Status Bar: Open Settings**. Once a quota
 is showing, you can also click the status bar item and choose **Change highlight
 thresholds and other settings…**.
 
-<!-- context-usage:start -->
-## Context usage (experimental)
+## Context usage
 
-Context usage is not in the Marketplace release yet; it is available in a
-development build (see [CONTRIBUTING.md](CONTRIBUTING.md)). Turn on
-`copilotStatusBar.showContextUsage` (off by default) to add the size of the
-latest chat context to the status bar:
+Turn on `copilotStatusBar.showContextUsage` in User Settings. It is off by default.
 
 `Premium 42% used · ctx 21.4k · resets 3d`
 
-`ctx 21.4k` means the most recent model call had about 21,400 tokens in context.
-Hover for the exact count. There is no percentage, because the logs do not
-reliably record the model's limit.
+`ctx 21.4k` means the latest supported reply in the workspace used about
+21,400 context tokens. Hover for the exact count, source, and recorded reply
+time. The count describes one model call and can fall after compaction or
+when a newer reply comes from a smaller chat. The chat widget may show a
+different figure when it uses a different token breakdown or rounding.
 
-It is the current context size, not a running total. It grows as a conversation
-gets longer, and falls after a clear or compaction, or when a newer reply comes
-from a smaller chat. It does not reach zero, because instructions and tool
-definitions are part of every call.
+The feature checks every five seconds for saved usage from VS Code chat,
+Copilot, Claude, and Codex. It matches agent sessions to open local folders.
+In a desktop window without a folder, it checks VS Code’s shared empty-window
+chat logs.
+It checks older sessions again during a full scan about once a minute.
+Switching chats does not move the figure. A new chat can have no saved usage
+until its first reply. A stale label means some sessions could not be checked.
+The best verified count can still update as readable sessions record newer replies.
 
-**Which reply is shown.** The latest model call among this window's chats,
-whichever chat you are looking at. For each kind of chat, the extension checks
-the most recently written sessions until it finds three that report usage, and
-shows the reply whose call finished last. The extension checks every 5 seconds, so the
-figure changes after a reply is logged, not when you switch chats. A new chat
-keeps showing the previous figure until its first reply, however old it is.
-
-**What is counted**
-
-| Chat | Tokens counted | Which sessions |
-| --- | --- | --- |
-| Copilot agent | input and output | started in a folder open in the window, including by Copilot CLI |
-| Claude agent | input, including cached input, and output | VS Code's agent, for a folder open in the window |
-| Codex agent | the call's total | VS Code's agent, for a folder open in the window |
-| Other VS Code chat | prompt and output | the window's sessions; the reply whose call finished last |
-
-The figure can differ from the context widget in the chat view. Widgets round
-differently, and the Claude agent's widget appears to leave out cached tokens.
-
-**When `ctx` is missing or looks wrong**
-
-- It also appears when you are not signed in to GitHub or the quota is
-  unavailable, next to `Sign in` or `Copilot —`.
-- Agent sessions require a local folder open in the current window. VS Code chat
-  sessions for the current window can still be read in an empty or remote window.
-- Codex sessions are searched only in the 30 most recent day folders, counting
-  days with no session.
-- When you go back to an older session, its figure can take up to a minute to
-  appear. Only the most recent sessions are checked every 5 seconds.
-- Tool data moved with a custom home directory is not found. A tool directory
-  that is a symlink, such as a `~/.claude` managed by stow or chezmoi, is
-  followed, but a session log or folder inside it that links somewhere else is
-  ignored, as is anything that is not a regular file.
-- An agent session started through a symlinked path, such as `~/dev/app` where
-  `~/dev` links to `/Volumes/x/dev`, matches a window opened on that same
-  symlinked path, but not one opened on the real path. A session started on the
-  real path matches a window opened on either. The session's folder is
-  compared as case-sensitive text and is never looked up on disk. A session
-  recorded with a different spelling can be skipped on a case-insensitive volume.
-- The reader skips agent logs larger than 512 MiB and VS Code chat session logs larger
-  than 32 MiB. In an agent log, a single line longer than 8 MiB, such as a large
-  tool result, is skipped and the rest of the log is still read.
-
-**Support.** Context usage is available on macOS 11 and later, and on Linux with
-access to `/proc/self/fd`. Quota and reset countdown remain available on Windows
-and other platforms. Context usage relies on internal log formats that VS Code,
-Copilot, Claude, and Codex can change without notice. See
-[Privacy and security](#privacy-and-security) for what is read.
-<!-- context-usage:end -->
+Context usage requires macOS 11 or later or Linux with
+access to `/proc/self/fd`. Quota and reset countdown remain available on other
+platforms. Context usage reads internal log formats that can change with editor
+or agent updates. Moved tool homes are unavailable. The reader skips chat
+logs over 32 MiB and agent logs over 512 MiB.
+Discovery checks up to 4,096 directory entries per source. When it reaches
+that limit, it can show an observed count marked stale.
+Filesystem operations are set aside after five seconds without progress. The reader
+continues checking accessible sessions while it has a free I/O slot.
+The chat count prefers the producer's context field. The Copilot agent count
+uses input and output tokens from its recorded main-agent model call.
 
 ## Commands
 
@@ -140,19 +106,14 @@ Copilot, Claude, and Codex can change without notice. See
 - The extension collects no analytics or telemetry.
 - The log records a failed quota request as its status and a category, or a
   fixed message such as "could not be read as JSON", never response text.
-<!-- context-usage:start -->
-- Only if you turn on `showContextUsage`, the extension reads VS Code's local
-  chat session logs for the current window, and Copilot agent session logs in
-  `~/.copilot/session-state` (shared with Copilot CLI) to find those started in
-  an open folder, and Claude session logs for open folders under
-  `~/.claude/projects` (shared with Claude Code) and Codex session logs under
-  `~/.codex/sessions` (shared with Codex). Those files contain your conversations; the extension takes token counts from them and
-  does not log, store, or send their contents. To tell sessions apart it also
-  opens the start of session logs that may belong to other folders: every
-  Copilot and Codex session, and Claude sessions in a project directory whose
-  name another folder shares. Between checks it keeps token counts, times, session log paths and
-  folder paths in memory, never conversation text.
-<!-- context-usage:end -->
+- With `showContextUsage` turned on, the extension reads local VS Code chat
+  session logs and agent logs under `~/.copilot/session-state`,
+  `~/.claude/projects`, and `~/.codex/sessions`. These files contain
+  conversations. To match agent sessions to open folders, the extension reads
+  bounded prefixes of some logs from other folders to inspect their headers.
+  Those prefixes can contain conversation content. Between checks it retains validated
+  token counts, times, paths, and file metadata in memory. Conversation
+  content is never logged, saved by the extension, or sent over the network.
 - The repository's release preparation workflow uses a repository-scoped GitHub App to merge verified version-bump PRs and create release tags. Publishing requires maintainer approval. See [Releasing](RELEASING.md).
 - Report a vulnerability privately; see [SECURITY.md](SECURITY.md).
 

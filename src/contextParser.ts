@@ -2,18 +2,20 @@ import { ContextUsage } from "./types";
 
 type JsonObject = Record<string, unknown>;
 
-const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const MAX_CHAT_REQUESTS = 4096;
+const MAX_DATE_MS = 8.64e15;
 
+export class OversizedChatState extends Error {}
 function isObject(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function child(value: unknown, key: string): unknown {
-  return isObject(value) ? value[key] : undefined;
+  return isObject(value) && Object.hasOwn(value, key) ? value[key] : undefined;
 }
 
 function count(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 }
 
 function arrayIndex(key: string): number {
@@ -23,77 +25,95 @@ function arrayIndex(key: string): number {
 
 const ChatEdit = { Initial: 0, Set: 1, Append: 2, Delete: 3 } as const;
 
-function applyEntry(state: JsonObject, entry: JsonObject): void {
-  const path = entry.k;
-  if (!Array.isArray(path) || path.length === 0) return;
-  const keys = path.map(String);
-  if (keys.some((key) => FORBIDDEN_KEYS.has(key))) return;
+type Shape = { [key: string]: Field };
+type Field = Shape | "requests" | "number" | "flag";
+const CHAT_SHAPE: Shape = { requests: "requests" };
+const REQUEST_SHAPE: Shape = {
+  promptTokens: "number",
+  lastCallCompletionTokens: "number",
+  timestamp: "number",
+  isSystemInitiated: "flag",
+  contextUsage: { currentTokens: "number" },
+  result: { metadata: { promptTokens: "number", outputTokens: "number" } },
+  modelState: { value: "number", completedAt: "number" },
+};
+const COMPLETE_RESPONSE = 1;
 
-  let target: any = state;
-  for (const key of keys.slice(0, -1)) {
-    if (Array.isArray(target) && arrayIndex(key) >= target.length) return;
-    target = target[key];
-    if (typeof target !== "object" || target === null) return;
+function project(value: unknown, field: Field): unknown {
+  if (field === "number") return count(value);
+  if (field === "flag") return typeof value === "boolean" ? value : undefined;
+  if (field === "requests") {
+    if (!Array.isArray(value)) return undefined;
+    if (value.length > MAX_CHAT_REQUESTS) throw new OversizedChatState();
+    return value.map((request: unknown) => project(request, REQUEST_SHAPE));
   }
-  const last = keys[keys.length - 1];
-
-  if (Array.isArray(target)) {
-    if (last === "length") {
-      if (entry.kind === ChatEdit.Set && typeof entry.v === "number" && Number.isSafeInteger(entry.v) &&
-          entry.v >= 0 && entry.v < target.length) {
-        target.length = entry.v;
-      }
-      return;
-    }
-    if (arrayIndex(last) > target.length) return;
-  }
-
-  if (entry.kind === ChatEdit.Set) {
-    target[last] = entry.v;
-  } else if (entry.kind === ChatEdit.Append) {
-    const list: unknown[] = Array.isArray(target[last]) ? target[last] : [];
-    const truncateTo = entry.i;
-    if (Number.isSafeInteger(truncateTo) && (truncateTo as number) >= 0 && (truncateTo as number) < list.length) {
-      list.length = truncateTo as number;
-    }
-    if (Array.isArray(entry.v)) {
-      for (const item of entry.v) list.push(item);
-    }
-    target[last] = list;
-  } else if (entry.kind === ChatEdit.Delete) {
-    delete target[last];
-  }
-}
-
-// Nested objects are kept even when empty, so later edits along their paths still apply.
-type Shape = { [key: string]: Shape | true };
-
-function project(value: unknown, shape: Shape): unknown {
-  if (!isObject(value)) return value;
+  if (!isObject(value)) return undefined;
   const kept: JsonObject = {};
-  for (const [key, inner] of Object.entries(shape)) {
-    if (!(key in value)) continue;
-    if (inner === true) kept[key] = value[key];
-    else if (isObject(value[key])) kept[key] = project(value[key], inner);
+  for (const [key, nested] of Object.entries(field)) {
+    const projected = project(child(value, key), nested);
+    if (projected !== undefined) kept[key] = projected;
   }
   return kept;
 }
 
-const REQUEST_SHAPE: Shape = {
-  promptTokens: true,
-  lastCallCompletionTokens: true,
-  timestamp: true,
-  contextUsage: { currentTokens: true },
-  result: { metadata: { promptTokens: true, outputTokens: true } },
-  modelState: { completedAt: true },
-};
-
 export function keepTokenFields(state: JsonObject | null): JsonObject | null {
-  if (!state) return null;
-  const requests = state.requests;
-  return Array.isArray(requests)
-    ? { requests: requests.map((request) => project(request, REQUEST_SHAPE)) }
-    : {};
+  return state && project(state, CHAT_SHAPE) as JsonObject;
+}
+
+function applyEntry(state: JsonObject, entry: JsonObject): void {
+  const keys: unknown = entry.k;
+  if (!Array.isArray(keys) || keys.length === 0 || keys.length > 5) return;
+  let target: JsonObject | unknown[] = state;
+  let field: Field = CHAT_SHAPE;
+  for (const [index, rawKey] of keys.entries()) {
+    if (typeof rawKey !== "string" && typeof rawKey !== "number") return;
+    const key = String(rawKey);
+    const last = index === keys.length - 1;
+    if (Array.isArray(target)) {
+      if (last && key === "length" && entry.kind === ChatEdit.Set) {
+        const length = count(entry.v);
+        if (length !== undefined && length < target.length) target.length = length;
+        return;
+      }
+      const itemIndex = arrayIndex(key);
+      if (itemIndex > target.length) return;
+      if (last) {
+        if (entry.kind === ChatEdit.Delete && itemIndex < target.length) target[itemIndex] = undefined;
+        if (entry.kind === ChatEdit.Set) {
+          if (itemIndex >= MAX_CHAT_REQUESTS) throw new OversizedChatState();
+          target[itemIndex] = project(entry.v, REQUEST_SHAPE);
+        }
+        return;
+      }
+      const request: unknown = target[itemIndex];
+      if (!isObject(request)) return;
+      target = request;
+      field = REQUEST_SHAPE;
+      continue;
+    }
+    if (!isObject(field) || !Object.hasOwn(field, key)) return;
+    field = field[key] as Field;
+    if (last) {
+      if (entry.kind === ChatEdit.Delete) delete target[key];
+      if (entry.kind === ChatEdit.Set) target[key] = project(entry.v, field);
+      if (entry.kind === ChatEdit.Append && field === "requests") {
+        const existing = target[key];
+        const requests: unknown[] = Array.isArray(existing) ? existing : [];
+        const truncateTo = count(entry.i);
+        if (truncateTo !== undefined && truncateTo < requests.length) requests.length = truncateTo;
+        const appended = project(entry.v, field);
+        if (Array.isArray(appended)) {
+          if (requests.length + appended.length > MAX_CHAT_REQUESTS) throw new OversizedChatState();
+          requests.push(...appended);
+        }
+        target[key] = requests;
+      }
+      return;
+    }
+    const next: unknown = target[key];
+    if (!isObject(next) && !Array.isArray(next)) return;
+    target = next;
+  }
 }
 
 function replay(log: string, state: JsonObject | null): JsonObject | null {
@@ -101,42 +121,45 @@ function replay(log: string, state: JsonObject | null): JsonObject | null {
     const entry = parseLine(line);
     if (!entry) continue;
     if (entry.kind === ChatEdit.Initial) {
-      state = isObject(entry.v) ? entry.v : null;
+      state = keepTokenFields(isObject(entry.v) ? entry.v : null);
     } else if (state) {
-      try {
-        applyEntry(state, entry);
-      } catch {
-        continue; // one odd entry must not lose the rest of the session
-      }
+      applyEntry(state, entry);
     }
   }
   return state;
+}
+
+function dateMs(value: unknown): number | undefined {
+  const at = count(value);
+  return at !== undefined && at <= MAX_DATE_MS ? at : undefined;
 }
 
 function chatUsage(state: JsonObject | null): ContextUsage | null {
   const requests = state?.requests;
   if (!Array.isArray(requests)) return null;
 
+  let latest: ContextUsage | null = null;
   for (let index = requests.length - 1; index >= 0; index--) {
     const request: unknown = requests[index];
-    const resultMetadata = child(child(request, "result"), "metadata");
-    const reported = child(request, "contextUsage");
-    const promptTokens =
-      count(child(request, "promptTokens")) ?? count(child(resultMetadata, "promptTokens"));
-    const outputTokens =
-      count(child(request, "lastCallCompletionTokens")) ??
-      count(child(resultMetadata, "outputTokens")) ??
-      0;
-    const usedTokens =
-      count(child(reported, "currentTokens")) ??
-      (promptTokens === undefined ? undefined : promptTokens + outputTokens);
-    const noTokensReportedYet = !usedTokens;
-    if (noTokensReportedYet) continue;
+    const modelState = child(request, "modelState");
+    const status = child(modelState, "value");
+    if (child(request, "isSystemInitiated") === true || (status !== undefined && status !== COMPLETE_RESPONSE)) continue;
+    const reported = count(child(child(request, "contextUsage"), "currentTokens"));
+    const metadata = child(child(request, "result"), "metadata");
+    const prompt = count(child(request, "promptTokens"));
+    const input = prompt ?? count(child(metadata, "promptTokens"));
+    const output = prompt === undefined ? count(child(metadata, "outputTokens")) : count(child(request, "lastCallCompletionTokens"));
+    const usedTokens = reported ?? (input === undefined ? undefined : count(input + (output ?? 0)));
+    if (!usedTokens) continue;
 
-    const at = count(child(child(request, "modelState"), "completedAt")) ?? count(child(request, "timestamp"));
-    return { usedTokens, ...(at === undefined ? {} : { at }) };
+    const recordedCompletion = dateMs(child(modelState, "completedAt"));
+    const at = recordedCompletion ?? dateMs(child(request, "timestamp"));
+    if (at === undefined && !latest) return { usedTokens };
+    if (!latest || (at !== undefined && at > (latest.at ?? -Infinity))) {
+      latest = { usedTokens, ...(at === undefined ? {} : { at }) };
+    }
   }
-  return null;
+  return latest;
 }
 
 export function parseChatSessionLog(log: string): ContextUsage | null {
@@ -151,7 +174,7 @@ export function createChatSessionParser(): UsageParser {
   let state: JsonObject | null = null;
   return {
     feed(lines) {
-      state = keepTokenFields(replay(lines, state));
+      state = replay(lines, state);
       return chatUsage(state);
     },
   };
@@ -195,10 +218,8 @@ export function parseAgentSessionLog(log: string): ContextUsage | null {
     const record = child(event.data, "usage");
     const inputTokens = count(child(record, "inputTokens"));
     if (inputTokens === undefined || !count(child(record, "maxPromptTokens"))) continue;
-    usage = {
-      ...timestamp(event),
-      usedTokens: inputTokens + (count(child(record, "outputTokens")) ?? 0),
-    };
+    const usedTokens = count(inputTokens + (count(child(record, "outputTokens")) ?? 0));
+    if (usedTokens) usage = { ...timestamp(event), usedTokens };
   }
   return usage;
 }
@@ -230,7 +251,7 @@ export function parseClaudeSessionLog(log: string): ContextUsage | null {
       "output_tokens",
     ].reduce((sum, key) => sum + (count(child(tokens, key)) ?? 0), 0);
     const syntheticMessage = usedTokens === 0;
-    if (syntheticMessage) continue;
+    if (syntheticMessage || count(usedTokens) === undefined) continue;
     usage = { ...timestamp(entry), usedTokens };
   }
   return usage;
@@ -261,5 +282,10 @@ export function parseCodexSessionLog(log: string): ContextUsage | null {
 }
 
 export const createAgentSessionParser = lastEntryWins(parseAgentSessionLog);
-export const createClaudeSessionParser = lastEntryWins(parseClaudeSessionLog);
-export const createCodexSessionParser = lastEntryWins(parseCodexSessionLog);
+export function createClaudeSessionParser(): UsageParser {
+  return lastEntryWins(parseClaudeSessionLog)();
+}
+
+export function createCodexSessionParser(): UsageParser {
+  return lastEntryWins(parseCodexSessionLog)();
+}

@@ -5,7 +5,7 @@ import { readLatestQuota, signIn } from "./quotaClient";
 import { DEFAULT_THRESHOLDS, resolveThresholds, Thresholds } from "./quotaFormatting";
 import { intervalInputError, intervalMs, nextQuotaViewState } from "./quotaRefresh";
 import { createUsageQuickPickItems, StatusBar } from "./statusBar";
-import { ContextUsage, DisplayMode, QuotaViewState } from "./types";
+import { ContextDisplay, ContextStatus, DisplayMode, QuotaViewState } from "./types";
 
 let timer: NodeJS.Timeout | undefined;
 let countdownTimer: NodeJS.Timeout | undefined;
@@ -14,13 +14,12 @@ let quotaViewState: QuotaViewState = { kind: "unavailable" };
 let displayMode: DisplayMode = "Used";
 let thresholds: Thresholds = DEFAULT_THRESHOLDS;
 let contextTimer: NodeJS.Timeout | undefined;
-let lastContext: ContextUsage | null = null;
+let lastContext: ContextDisplay | null = null;
+let contextStatus: ContextStatus | undefined;
+let contextReading = false;
+let activeContextPoll: (() => Promise<void>) | undefined;
 let statusBarShown = false;
 const CONTEXT_POLL_MS = 5000;
-
-// False in Marketplace builds (scripts/build.cjs), undefined when unbundled. Write
-// each check out in full: esbuild folds only an inline check, then drops the feature.
-declare const CONTEXT_USAGE_BUILD: boolean | undefined;
 
 const REFRESH_INTERVAL = { minSeconds: 60, defaultSeconds: 300 };
 const COUNTDOWN_INTERVAL = { minSeconds: 15, defaultSeconds: 60 };
@@ -49,30 +48,60 @@ function readThresholds(): Thresholds {
 function restartContextPolling(context: vscode.ExtensionContext) {
   if (contextTimer) clearInterval(contextTimer);
   contextTimer = undefined;
+  activeContextPoll = undefined;
   lastContext = null;
   const enabled = vscode.workspace.getConfiguration("copilotStatusBar").get("showContextUsage") === true;
-  if (!enabled || !supportsContextUsage()) {
-    renderContext();
-    return;
-  }
+  const supported = enabled && supportsContextUsage();
+  contextStatus = supported ? "waiting" : enabled ? "unsupported" : undefined;
+  renderContext();
+  if (!supported) return;
 
   const readContextUsage = createContextReader(context);
-  let reading = false;
-  const timerId = setInterval(() => void poll(), CONTEXT_POLL_MS);
-  contextTimer = timerId;
-  void poll();
+  contextTimer = setInterval(() => {
+    if (contextReading) markContextIncomplete();
+    else void poll();
+  }, CONTEXT_POLL_MS);
+  activeContextPoll = poll;
+  if (!contextReading) void poll();
 
   async function poll() {
-    if (reading) return;
-    reading = true;
-    const result = await readContextUsage(() => contextTimer === timerId).finally(() => {
-      reading = false;
-    });
-    const pollingRestarted = contextTimer !== timerId;
-    if (pollingRestarted || result.kind === "incomplete" || result.usage?.usedTokens === lastContext?.usedTokens) return;
-    lastContext = result.usage;
+    contextReading = true;
+    const result = await readContextUsage(() => activeContextPoll === poll).catch(() => ({ kind: "incomplete" as const }));
+    contextReading = false;
+    if (activeContextPoll !== poll) {
+      void activeContextPoll?.();
+      return;
+    }
+    if (result.kind === "incomplete") {
+      markContextIncomplete("usage" in result ? result.usage : undefined);
+      return;
+    }
+    if (result.kind === "unsupported") {
+      clearInterval(contextTimer);
+      contextTimer = undefined;
+      activeContextPoll = undefined;
+      contextStatus = "unsupported";
+      renderContext();
+      return;
+    }
+    const usage = result.usage;
+    const status = usage ? undefined : "waiting";
+    if (status === contextStatus && !lastContext?.stale &&
+        usage?.usedTokens === lastContext?.usedTokens &&
+        usage?.at === lastContext?.at && usage?.source === lastContext?.source) return;
+    lastContext = usage;
+    contextStatus = status;
     renderContext();
   }
+}
+
+function markContextIncomplete(fallback?: ContextDisplay) {
+  const hasNewerReply = fallback?.at !== undefined && fallback.at > (lastContext?.at ?? -Infinity);
+  if (!hasNewerReply && (lastContext?.stale || (contextStatus === "unavailable" && !fallback))) return;
+  const usage = hasNewerReply ? fallback : lastContext ?? fallback;
+  if (usage) lastContext = { ...usage, stale: true };
+  contextStatus = "unavailable";
+  renderContext();
 }
 
 async function refresh() {
@@ -93,7 +122,7 @@ async function refresh() {
 
 function renderQuota() {
   if (!active) return;
-  active.statusBar.update(quotaViewState, displayMode, lastContext, thresholds);
+  active.statusBar.update(quotaViewState, displayMode, lastContext, thresholds, contextStatus);
   statusBarShown = true;
 }
 
@@ -210,10 +239,7 @@ export function activate(context: vscode.ExtensionContext) {
 
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((e) => {
-      if (
-        (typeof CONTEXT_USAGE_BUILD === "undefined" || CONTEXT_USAGE_BUILD) &&
-        e.affectsConfiguration("copilotStatusBar.showContextUsage")
-      ) {
+      if (e.affectsConfiguration("copilotStatusBar.showContextUsage")) {
         restartContextPolling(context);
       }
       if (e.affectsConfiguration("copilotStatusBar.displayMode")) {
@@ -243,9 +269,11 @@ export function activate(context: vscode.ExtensionContext) {
     }),
   );
 
+  context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(() => restartContextPolling(context)));
+
   restartTimer();
   restartCountdownTimer();
-  if (typeof CONTEXT_USAGE_BUILD === "undefined" || CONTEXT_USAGE_BUILD) restartContextPolling(context);
+  restartContextPolling(context);
   void refresh();
 }
 
@@ -258,8 +286,10 @@ export function deactivate() {
   timer = undefined;
   countdownTimer = undefined;
   contextTimer = undefined;
+  activeContextPoll = undefined;
   quotaViewState = { kind: "unavailable" };
   lastContext = null;
+  contextStatus = undefined;
   statusBarShown = false;
   activation?.statusBar.dispose();
 }

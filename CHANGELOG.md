@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Show the latest reply’s context token count for VS Code chat, Copilot,
+  Claude, or Codex. Turn on `copilotStatusBar.showContextUsage` in User
+  Settings to read local session logs and show the count, source, and time.
+
 ## 1.3.0
 
 - The threshold settings are renamed after the colors they set:
@@ -27,14 +31,6 @@
   than a day, no longer makes the timer fire about every millisecond.
 - The **Show Usage** command is now **Show Quota**, and settings and tooltips
   use the same words for the quota throughout.
-
-<!-- context-usage:start -->
-- Experimental, off by default, and left out of the Marketplace package until
-  it is ready: show how many tokens the latest Copilot, Claude, or Codex chat
-  reply had in context. Available in a development build with
-  `copilotStatusBar.showContextUsage` turned on. It reads local session logs,
-  which contain your conversations; see the README.
-<!-- context-usage:end -->
 
 ## 1.1.0
 

@@ -7,6 +7,7 @@ const root = path.join(__dirname, "..");
 
 function options({ release, outfile = path.join(root, "dist", "extension.js") }) {
   return {
+    absWorkingDir: root,
     entryPoints: [path.join(root, "src", "extension.ts")],
     outfile,
     bundle: true,
@@ -14,8 +15,6 @@ function options({ release, outfile = path.join(root, "dist", "extension.js") })
     format: "cjs",
     target: "node18",
     external: ["vscode"],
-    // With "sideEffects": false in package.json, esbuild drops whole modules behind the folded check.
-    define: { CONTEXT_USAGE_BUILD: String(!release) },
     // Syntax only: names and layout stay readable, so the published bundle can be audited.
     minifySyntax: true,
     sourcemap: release ? false : "linked",

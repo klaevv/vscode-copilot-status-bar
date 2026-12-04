@@ -9,6 +9,7 @@ import {
   parseCodexSessionCwd,
   UsageParser,
 } from "./contextParser";
+import { ContextSource } from "./types";
 
 const CODEX_DAY_DIRECTORIES_SCANNED = 30;
 const CODEX_DAY_DIRECTORIES_BETWEEN_FULL_SCANS = 2;
@@ -20,6 +21,7 @@ const MAX_CHAT_LINE_BYTES = MAX_CHAT_LOG_BYTES; // the first line holds the whol
 export type ListDirectory = (directory: string) => Promise<string[]>;
 
 export interface Source {
+  name: ContextSource;
   root?: string;
   list(root: string, list: ListDirectory, fullScan: boolean, workspaceFolders: ReadonlySet<string>): Promise<string[]>;
   // Omitted when every log belongs to this window.
@@ -41,6 +43,7 @@ const subdirectories = async (directory: string, list: ListDirectory) =>
 
 export function contextSources(home: string, windowSessionRoot: string | undefined): Source[] {
   const chat: Source = {
+    name: "VS Code chat",
     root: windowSessionRoot,
     list: jsonLogs,
     maxBytes: MAX_CHAT_LOG_BYTES,
@@ -50,6 +53,7 @@ export function contextSources(home: string, windowSessionRoot: string | undefin
 
   // Shared by all windows: matched by the folder each session started in.
   const copilot: Source = {
+    name: "Copilot agent",
     root: path.join(home, ".copilot", "session-state"),
     list: async (root, list) => (await list(root)).map((name) => path.join(root, name, "events.jsonl")),
     classify: parseAgentSessionCwd,
@@ -58,41 +62,53 @@ export function contextSources(home: string, windowSessionRoot: string | undefin
     createParser: createAgentSessionParser,
   };
 
+  return [chat, copilot, claudeSource(home), codexSource(home)];
+}
+
+function claudeSource(home: string): Source {
   // One directory per working directory, but paths can share a directory name.
-  const claude: Source = {
+  return {
+    name: "Claude agent",
     root: path.join(home, ".claude", "projects"),
     list: async (root, list, _fullScan, workspaceFolders) => {
       const directories = [...workspaceFolders].map((folder) =>
         path.join(root, folder.replace(/[^a-zA-Z0-9]/g, "-")),
       );
-      const names = await Promise.all(directories.map((directory) => jsonLogs(directory, list)));
-      return [...new Set(names.flat())];
+      const names = new Set<string>();
+      for (const directory of new Set(directories)) {
+        for (const file of await jsonLogs(directory, list)) names.add(file);
+      }
+      return [...names];
     },
     classify: parseClaudeSessionCwd,
     maxBytes: MAX_AGENT_LOG_BYTES,
     maxLineBytes: MAX_AGENT_LINE_BYTES,
     createParser: createClaudeSessionParser,
   };
+}
 
+function codexSource(home: string): Source {
   // Filed by start date as year/month/day, for all folders.
-  const codex: Source = {
+  return {
+    name: "Codex agent",
     root: path.join(home, ".codex", "sessions"),
     list: async (root, list, fullScan) => {
       const wanted = fullScan ? CODEX_DAY_DIRECTORIES_SCANNED : CODEX_DAY_DIRECTORIES_BETWEEN_FULL_SCANS;
       const days: string[] = [];
       for (const year of await subdirectories(root, list)) {
         for (const month of await subdirectories(year, list)) {
-          if (days.length < wanted) days.push(...(await subdirectories(month, list)));
+          if (days.length >= wanted) break;
+          days.push(...(await subdirectories(month, list)).slice(0, wanted - days.length));
         }
+        if (days.length >= wanted) break;
       }
-      const names = await Promise.all(days.slice(0, wanted).map((day) => jsonLogs(day, list)));
-      return names.flat();
+      const names: string[] = [];
+      for (const day of days) names.push(...await jsonLogs(day, list));
+      return names;
     },
     classify: parseCodexSessionCwd,
     maxBytes: MAX_AGENT_LOG_BYTES,
     maxLineBytes: MAX_AGENT_LINE_BYTES,
     createParser: createCodexSessionParser,
   };
-
-  return [chat, copilot, claude, codex];
 }

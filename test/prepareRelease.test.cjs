@@ -11,7 +11,7 @@ const { nextVersion, prepareRelease, checksReleaseHead } = require("../scripts/p
 const source = {
   "package.json": '{"name":"example","version":"1.1.0"}',
   "package-lock.json": '{"version":"1.1.0","packages":{"":{"version":"1.1.0"},"node_modules/other":{"version":"1.0.0"}}}',
-  "CHANGELOG.md": "# Changelog\n\n## Unreleased\n\n- Fixed quota.\n\n<!-- context-usage:start -->\n- Prototype.\n<!-- context-usage:end -->\n\n## 1.1.0\n\n- Previous release.\n",
+  "CHANGELOG.md": "# Changelog\n\n## Unreleased\n\n- Fixed quota.\n\n- Added context usage.\n\n## 1.1.0\n\n- Previous release.\n",
 };
 
 test("computes the requested stable SemVer bump", () => {
@@ -22,7 +22,7 @@ test("computes the requested stable SemVer bump", () => {
   assert.throws(() => nextVersion("1.1.9", "latest"));
 });
 
-test("rolls the entire Unreleased section forward, including its context-usage block", () => {
+test("rolls the entire Unreleased section forward", () => {
   const { files, version } = prepareRelease(source, "patch");
   assert.equal(version, "1.1.1");
   assert.deepEqual(JSON.parse(files["package.json"]), { name: "example", version });
@@ -33,14 +33,14 @@ test("rolls the entire Unreleased section forward, including its context-usage b
   assert.equal(files["CHANGELOG.md"], source["CHANGELOG.md"].replace("## Unreleased", "## Unreleased\n\n## 1.1.1"));
 });
 
-test("accepts an empty Unreleased section and rejects a heading inside a context-usage block", () => {
+test("accepts an empty Unreleased section and requires exactly one Unreleased heading", () => {
   const changelog = "## Unreleased\r\n\r\n## 1.1.0\r\n";
   const { files } = prepareRelease({ ...source, "CHANGELOG.md": changelog }, "patch");
   assert.equal(files["CHANGELOG.md"], changelog.replace("## Unreleased", "## Unreleased\r\n\r\n## 1.1.1"));
   assert.throws(() => prepareRelease({
     ...source,
-    "CHANGELOG.md": "<!-- context-usage:start -->\n## Unreleased\n<!-- context-usage:end -->\n",
-  }, "patch"), /heading must be visible/);
+    "CHANGELOG.md": "## 1.1.0\n",
+  }, "patch"), /Expected one Unreleased heading/);
 });
 
 test("rejects a conflicting lockfile version and a duplicate changelog heading", () => {

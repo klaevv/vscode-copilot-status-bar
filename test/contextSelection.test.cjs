@@ -9,6 +9,11 @@ test("localFolderKey preserves directory case and normalizes separators and driv
   assert.equal(localFolderKey("c:/Work/App", "win32"), "c:\\Work\\App");
 });
 
+test("localFolderKey rejects a log-derived path larger than the maximum byte length", () => {
+  assert.equal(localFolderKey("/" + "å".repeat(2048), "linux"), undefined);
+  assert.equal(localFolderKey("/" + "a".repeat(4096), "linux"), undefined);
+});
+
 test("localFolderKey accepts only drive-rooted Windows paths and excludes parent segments", () => {
   for (const folder of ["//server/share", "\\\\?\\C:\\work", "\\\\.\\C:\\work", "C:work", "\\work", "C:/alias/../work"]) {
     assert.equal(localFolderKey(folder, "win32"), undefined, folder);
@@ -39,13 +44,12 @@ test("recentLogs orders this window's logs from newest to oldest", () => {
   assert.deepEqual(recentLogs(logs, folders), ["mine-new", "mine-old", "window"]);
 });
 
-test("latestUsage prefers the latest call over the latest write", () => {
+test("latestUsage chooses the latest recorded call and prefers dated records", () => {
   assert.deepEqual(
     latestUsage([
-      { usage: { usedTokens: 1, at: 10 }, mtime: 50 },
-      { usage: { usedTokens: 2, at: 20 }, mtime: 30 },
-      { usage: null, mtime: 99 },
-      { usage: { usedTokens: 3 }, mtime: 15 },
+      { usedTokens: 1, at: 10 },
+      { usedTokens: 2, at: 20 },
+      { usedTokens: 3 },
     ]),
     { usedTokens: 2, at: 20 },
   );

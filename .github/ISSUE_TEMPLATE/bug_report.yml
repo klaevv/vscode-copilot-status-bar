@@ -41,7 +41,7 @@ body:
   - type: dropdown
     id: context-usage
     attributes:
-      label: Is the experimental context usage setting on?
+      label: Is the context usage setting on?
       options:
         - "No"
         - "Yes"
