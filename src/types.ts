@@ -13,13 +13,22 @@ export interface QuotaSnapshot {
 
 export interface ContextUsage {
   usedTokens: number;
-  // When the usage was recorded, in ms since the epoch; selection falls back to the file's mtime.
   at?: number;
 }
 
+export type ContextSource = "VS Code chat" | "Copilot agent" | "Claude agent" | "Codex agent";
+
+export interface ContextDisplay extends ContextUsage {
+  source?: ContextSource;
+  stale?: boolean;
+}
+
+export type ContextStatus = "waiting" | "unavailable" | "unsupported";
+
 export type ContextPoll =
-  | { kind: "usage"; usage: ContextUsage | null }
-  | { kind: "incomplete" };
+  | { kind: "usage"; usage: ContextDisplay | null }
+  | { kind: "incomplete"; usage?: ContextDisplay }
+  | { kind: "unsupported" };
 
 export type DisplayMode = "Used" | "Remaining";
 

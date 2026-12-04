@@ -73,9 +73,10 @@ Module._load = function (request, ...rest) {
   return request === "vscode" ? vscode : load.call(this, request, ...rest);
 };
 const { createContextReader } = require("../out/contextReader.js");
+const { createSessionIO, nodeFiles, openSessionRoot, SessionIOUnavailable } = require("../out/logFiles.js");
 const lines = (entries) => entries.map((entry) => JSON.stringify(entry)).join("\n") + "\n";
 
-function setup(t, injectedFiles = files, readBudgetBytes) {
+function setup(t, injectedFiles = files, readBudgetBytes, io) {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ctx-")));
   process.env.HOME = process.env.USERPROFILE = home;
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
@@ -94,11 +95,9 @@ function setup(t, injectedFiles = files, readBudgetBytes) {
     fs.writeFileSync(file, lines(entries));
     if (mtimeSeconds) fs.utimesSync(file, mtimeSeconds, mtimeSeconds);
   };
-  const read = createContextReader(
-    { storageUri: uri(path.join(storage, "extension")), globalStorageUri: uri(path.join(storage, "global")) },
-    injectedFiles === null ? undefined : injectedFiles,
-    readBudgetBytes,
-  );
+  const context = { storageUri: uri(path.join(storage, "extension")), globalStorageUri: uri(path.join(storage, "global")) };
+  const newReader = () => createContextReader(context, injectedFiles === null ? undefined : injectedFiles, readBudgetBytes, io);
+  const read = newReader();
   const copilotLog = (name) => path.join(home, ".copilot", "session-state", name, "events.jsonl");
   const usageRecord = (used, second) => ({
     type: "session.usage_record",
@@ -110,6 +109,8 @@ function setup(t, injectedFiles = files, readBudgetBytes) {
     home,
     copilotLog,
     usageRecord,
+    newReader,
+    poll: (isActive = () => true) => read(isActive),
     read: async (isActive = () => true) => {
       const poll = await read(isActive);
       return poll.kind === "incomplete" ? undefined : poll.usage?.usedTokens ?? null;
@@ -157,6 +158,15 @@ test("the latest reply wins over the most recently written chat", async (t) => {
   const { read, chat } = setup(t);
   chat("latest", [{ promptTokens: 222, timestamp: 5000 }], 1000);
   chat("touched", [{ promptTokens: 111, timestamp: 1000 }], 2000);
+  assert.equal(await read(), 222);
+});
+
+test("three recently edited chats cannot hide a fourth chat with the latest completed reply", async (t) => {
+  const { read, chat } = setup(t);
+  chat("latest", [{ promptTokens: 222, modelState: { completedAt: 5000 } }], 1000);
+  for (let index = 0; index < 3; index++) {
+    chat(`touched-${index}`, [{ promptTokens: 111, modelState: { completedAt: 1000 } }], 2000 + index);
+  }
   assert.equal(await read(), 222);
 });
 
@@ -229,6 +239,28 @@ test("no log is opened once context usage has been turned off", async (t) => {
   assert.equal(reads.length, 1);
 });
 
+test("a poll deactivated before it starts performs zero discovery operations", async (t) => {
+  const { read, copilot } = setup(t);
+  copilot("mine", workspace, 111, 1);
+  assert.equal(await read(() => false), undefined);
+  assert.deepEqual({ directories, stats, reads }, { directories: [], stats: [], reads: [] });
+});
+
+test("session discovery stops at its entry limit and closes the directory", async (t) => {
+  const { home } = setup(t);
+  const directory = path.join(home, "sessions");
+  fs.mkdirSync(directory);
+  fs.writeFileSync(path.join(directory, "first.jsonl"), "");
+  fs.writeFileSync(path.join(directory, "second.jsonl"), "");
+  const root = await openSessionRoot(nodeFiles, directory, () => {}, 1);
+  const admitted = await root.list(directory);
+  assert.equal(admitted.length, 1);
+  assert.equal(root.limited, true);
+  fs.unlinkSync(path.join(directory, "second.jsonl"));
+  const nextRoot = await openSessionRoot(nodeFiles, directory, () => {}, 1);
+  assert.deepEqual(await nextRoot.list(directory), ["first.jsonl"]);
+});
+
 test("an unclassifiable log is not re-read until it changes", async (t) => {
   const { read, claude } = setup(t);
   claude("unknown", workspace, 111, 1, null);
@@ -253,7 +285,7 @@ test("empty windows read chat logs from desktop user-data storage", async (t) =>
   };
   const read = createContextReader({ globalStorageUri }, files);
 
-  assert.deepEqual(await read(() => true), { kind: "usage", usage: { usedTokens: 111 } });
+  assert.deepEqual(await read(() => true), { kind: "usage", usage: { usedTokens: 111, source: "VS Code chat" } });
 });
 
 test("a session file or parent symlink cannot lead outside the session root", { skip: process.platform === "win32" }, async (t) => {
@@ -422,6 +454,357 @@ test("a log that failed to open is retried without waiting for it to change", as
   let figure;
   for (let poll = 0; poll < 3 && figure !== 333; poll++) figure = await read();
   assert.equal(figure, 333);
+});
+
+function enableCopilotPreview(t) {
+  globalThis.CONTEXT_USAGE_COPILOT_ONLY = true;
+  t.after(() => { delete globalThis.CONTEXT_USAGE_COPILOT_ONLY; });
+}
+
+test("limited discovery can offer an observed figure to display as stale", async (t) => {
+  enableCopilotPreview(t);
+  const { chat, poll } = setup(t, {
+    ...files,
+    list: async (directory, limit) => {
+      const names = await files.list(directory);
+      return [...names, ...Array.from({ length: limit }, (_, index) => `ignored-${index}`)];
+    },
+  });
+  chat("chat", [{ promptTokens: 111, modelState: { completedAt: 1000 } }]);
+  assert.deepEqual(await poll(), { kind: "incomplete", usage: { usedTokens: 111, at: 1000, source: "VS Code chat" } });
+});
+
+test("a truncated listing keeps a previously discovered chat outside the current sample", async (t) => {
+  enableCopilotPreview(t);
+  let truncated = false;
+  const { chat, poll } = setup(t, {
+    ...files,
+    list: async (directory, limit) => {
+      const names = await files.list(directory);
+      return truncated ? ["older.jsonl", ...Array.from({ length: limit }, (_, index) => `ignored-${index}`)] : names;
+    },
+  });
+  chat("older", [{ promptTokens: 111, modelState: { completedAt: 1000 } }]);
+  chat("latest", [{ promptTokens: 222, modelState: { completedAt: 2000 } }]);
+  assert.equal((await poll()).usage.usedTokens, 222);
+  truncated = true;
+  assert.deepEqual(await poll(), { kind: "incomplete", usage: { usedTokens: 222, at: 2000, source: "VS Code chat" } });
+});
+
+test("a newly seen workspace chat keeps the preview incomplete while its first stat is retried", async (t) => {
+  enableCopilotPreview(t);
+  let outage = false;
+  const { chat, read } = setup(t, {
+    ...files,
+    stat: async (file) => {
+      if (outage && file.endsWith("latest.jsonl")) throw new Error("temporary stat failure");
+      return files.stat(file);
+    },
+  });
+  chat("older", [{ promptTokens: 111, modelState: { completedAt: 1000 } }]);
+  assert.equal(await read(), 111);
+  chat("latest", [{ promptTokens: 222, modelState: { completedAt: 2000 } }]);
+  outage = true;
+  assert.equal(await read(), undefined);
+  assert.equal(await read(), undefined);
+  outage = false;
+  assert.equal(await read(), undefined);
+  assert.equal(await read(), 222);
+});
+
+test("a temporary error reading a Copilot header is retried on an unchanged session", async (t) => {
+  enableCopilotPreview(t);
+  const { copilot, read } = setup(t);
+  copilot("agent", workspace, 222, 2);
+  unreadable = (file) => file.endsWith("events.jsonl");
+  assert.equal(await read(), undefined);
+  unreadable = () => false;
+  assert.equal(await read(), 222);
+});
+
+test("the preview recovers an unchanged chat after a transient read failure", async (t) => {
+  enableCopilotPreview(t);
+  const { chat, poll } = setup(t);
+  chat("chat", [{ promptTokens: 111, modelState: { completedAt: 1000 } }]);
+  unreadable = (file) => file.endsWith("chat.jsonl");
+  assert.deepEqual(await poll(), { kind: "incomplete" });
+  unreadable = () => false;
+  assert.deepEqual(await poll(), { kind: "usage", usage: { usedTokens: 111, at: 1000, source: "VS Code chat" } });
+});
+
+test("the preview returns each newer verified reply while an unrelated chat stays unreadable", async (t) => {
+  enableCopilotPreview(t);
+  const { chat, poll } = setup(t);
+  unreadable = (file) => file.endsWith("unreadable.jsonl");
+  chat("unreadable", [{ promptTokens: 999, modelState: { completedAt: 9000 } }]);
+  chat("working", [{ promptTokens: 111, modelState: { completedAt: 1000 } }]);
+  const partial = (usedTokens, at) => ({ kind: "incomplete", usage: { usedTokens, at, source: "VS Code chat" } });
+  assert.deepEqual(await poll(), partial(111, 1000));
+  chat("working", [{ promptTokens: 222, modelState: { completedAt: 2000 } }]);
+  assert.deepEqual(await poll(), partial(222, 2000));
+  chat("working", [{ promptTokens: 333, modelState: { completedAt: 3000 } }]);
+  assert.deepEqual(await poll(), partial(333, 3000));
+});
+
+test("a hung open times out, is skipped by a restarted reader, and closes without reading when it settles", async (t) => {
+  enableCopilotPreview(t);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const started = Promise.withResolvers();
+  const delayedOpen = Promise.withResolvers();
+  const closed = Promise.withResolvers();
+  const lateStat = t.mock.fn();
+  const lateRead = t.mock.fn();
+  const close = t.mock.fn(async () => { closed.resolve(); });
+  let hungOpens = 0;
+  const io = createSessionIO(100);
+  const { chat, poll, newReader } = setup(t, {
+    ...files,
+    openIfVerified: (root, file) => {
+      if (!file.endsWith("hung.jsonl")) return files.openIfVerified(root, file);
+      hungOpens++;
+      started.resolve();
+      return delayedOpen.promise;
+    },
+  }, undefined, io);
+  chat("working", [{ promptTokens: 111, modelState: { completedAt: 1000 } }], 1);
+  chat("hung", [{ promptTokens: 999, modelState: { completedAt: 9000 } }], 9);
+  const first = poll();
+  await started.promise;
+  t.mock.timers.tick(100);
+  assert.deepEqual(await first, { kind: "incomplete", usage: { usedTokens: 111, at: 1000, source: "VS Code chat" } });
+
+  chat("working", [{ promptTokens: 222, modelState: { completedAt: 2000 } }], 2);
+  const restarted = newReader();
+  assert.deepEqual(await restarted(() => true), {
+    kind: "incomplete", usage: { usedTokens: 222, at: 2000, source: "VS Code chat" },
+  });
+  assert.equal(hungOpens, 1);
+  delayedOpen.resolve({ stat: lateStat, read: lateRead, close });
+  await closed.promise;
+  assert.equal(close.mock.callCount(), 1);
+  assert.equal(lateStat.mock.callCount(), 0);
+  assert.equal(lateRead.mock.callCount(), 0);
+});
+
+test("timed-out operations keep their slots until actual completion", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const io = createSessionIO(100);
+  const active = () => {};
+  const blocked = Array.from({ length: 3 }, () => Promise.withResolvers());
+  const attempts = blocked.map(({ promise }, index) => io(`file-${index}`, active, () => promise));
+  const failures = Promise.all(attempts.map((attempt) => assert.rejects(attempt, SessionIOUnavailable)));
+  t.mock.timers.tick(100);
+  await failures;
+  const open = t.mock.fn(async () => 123);
+  await assert.rejects(io("other-file", active, open), SessionIOUnavailable);
+  assert.equal(open.mock.callCount(), 0);
+  blocked[0].resolve();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(await io("other-file", active, open), 123);
+  blocked[1].resolve();
+  blocked[2].resolve();
+});
+
+test("the development reader retries a timed-out log without requiring a file change", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const started = Promise.withResolvers();
+  const delayedOpen = Promise.withResolvers();
+  let delayed = true;
+  const { chat, poll } = setup(t, {
+    ...files,
+    openIfVerified: (root, file) => {
+      if (!delayed) return files.openIfVerified(root, file);
+      started.resolve();
+      return delayedOpen.promise;
+    },
+  }, undefined, createSessionIO(100));
+  chat("chat", [{ promptTokens: 111, timestamp: 1000 }]);
+  const first = poll();
+  await started.promise;
+  t.mock.timers.tick(100);
+  assert.deepEqual(await first, { kind: "incomplete" });
+  delayed = false;
+  delayedOpen.resolve(undefined);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(await poll(), { kind: "usage", usage: { usedTokens: 111, at: 1000, source: "VS Code chat" } });
+});
+
+test("a permission error opening the Copilot root preserves a readable chat as a partial result", async (t) => {
+  enableCopilotPreview(t);
+  const { chat, poll } = setup(t, {
+    ...files,
+    realpath: async (file) => {
+      if (file.endsWith(path.join(".copilot", "session-state"))) throw Object.assign(new Error(), { code: "EACCES" });
+      return files.realpath(file);
+    },
+  });
+  chat("chat", [{ promptTokens: 111, modelState: { completedAt: 1000 } }]);
+  assert.deepEqual(await poll(), { kind: "incomplete", usage: { usedTokens: 111, at: 1000, source: "VS Code chat" } });
+});
+
+test("a slow chat read that keeps making progress can span more than one I/O timeout", async (t) => {
+  enableCopilotPreview(t);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let chunks = 0;
+  const { chat, read } = setup(t, {
+    ...files,
+    openIfVerified: async (root, file) => {
+      const handle = await files.openIfVerified(root, file);
+      return {
+        ...handle,
+        read: (start, length) => {
+          chunks++;
+          t.mock.timers.tick(60);
+          return handle.read(start, length);
+        },
+      };
+    },
+  }, undefined, createSessionIO(100));
+  chat("chat", [{ promptTokens: 111, modelState: { completedAt: 1000 }, response: "x".repeat(600 * 1024) }]);
+  assert.equal(await read(), 111);
+  assert.ok(chunks >= 3);
+});
+
+test("a directory listing timeout still allows refreshing previously discovered logs", async (t) => {
+  enableCopilotPreview(t);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const started = Promise.withResolvers();
+  const listing = Promise.withResolvers();
+  let stuck = false;
+  const { chat, poll } = setup(t, {
+    ...files,
+    list: (directory) => {
+      if (!stuck) return files.list(directory);
+      started.resolve();
+      return listing.promise;
+    },
+  }, undefined, createSessionIO(100));
+  chat("chat", [{ promptTokens: 111, modelState: { completedAt: 1000 } }]);
+  assert.equal((await poll()).kind, "usage");
+  chat("chat", [{ promptTokens: 222, modelState: { completedAt: 2000 } }]);
+  stuck = true;
+  const next = poll();
+  await started.promise;
+  t.mock.timers.tick(100);
+  assert.deepEqual(await next, { kind: "incomplete", usage: { usedTokens: 222, at: 2000, source: "VS Code chat" } });
+  listing.resolve([]);
+});
+
+test("a directory verification I/O error keeps known logs and reports incomplete usage", async (t) => {
+  enableCopilotPreview(t);
+  let failListing = false;
+  let rootChecks = 0;
+  const { chat, poll } = setup(t, {
+    ...files,
+    realpath: async (file) => {
+      if (failListing && file.endsWith("chatSessions") && ++rootChecks === 2) {
+        throw Object.assign(new Error(), { code: "EIO" });
+      }
+      return files.realpath(file);
+    },
+  });
+  chat("chat", [{ promptTokens: 111, modelState: { completedAt: 1000 } }]);
+  assert.equal((await poll()).kind, "usage");
+  chat("chat", [{ promptTokens: 222, modelState: { completedAt: 2000 } }]);
+  failListing = true;
+  assert.deepEqual(await poll(), { kind: "incomplete", usage: { usedTokens: 222, at: 2000, source: "VS Code chat" } });
+});
+
+test("the preview cannot report an older figure as fresh during the latest log's retry backoff", async (t) => {
+  enableCopilotPreview(t);
+  let outage = false;
+  const { chat, read } = setup(t, {
+    ...files,
+    stat: async (file) => {
+      if (outage && file.endsWith("latest.jsonl")) throw new Error("temporary stat failure");
+      return files.stat(file);
+    },
+  });
+  chat("older", [{ promptTokens: 111, modelState: { completedAt: 1000 } }]);
+  chat("latest", [{ promptTokens: 222, modelState: { completedAt: 2000 } }]);
+  assert.equal(await read(), 222);
+  outage = true;
+  assert.equal(await read(), undefined);
+  assert.equal(await read(), undefined);
+  outage = false;
+  assert.equal(await read(), undefined, "the newer log is still in backoff");
+  assert.equal(await read(), 222);
+});
+
+test("a hot poll stats a bounded subset of known chat logs", async (t) => {
+  const { chat, read } = setup(t);
+  for (let index = 0; index < 130; index++) {
+    chat(`chat-${index}`, [{ promptTokens: 111, modelState: { completedAt: index } }]);
+  }
+  assert.equal(await read(), 111);
+  stats = [];
+  assert.equal(await read(), 111);
+  assert.ok(new Set(stats.filter((file) => file.endsWith(".jsonl"))).size <= 24);
+});
+
+test("a full new-log batch cannot make an unrefreshed hot session appear current", async (t) => {
+  enableCopilotPreview(t);
+  const { chat, poll } = setup(t);
+  const recent = Math.ceil(Date.now() / 1000) + 10;
+  chat("existing", [{ promptTokens: 111, modelState: { completedAt: 1000 } }], recent);
+  assert.equal((await poll()).kind, "usage");
+  chat("existing", [{ promptTokens: 222, modelState: { completedAt: 2000 } }], recent + 1);
+  for (let index = 0; index < 128; index++) chat(`added-${index}`, []);
+  assert.deepEqual(await poll(), { kind: "incomplete", usage: { usedTokens: 111, at: 1000, source: "VS Code chat" } });
+  assert.deepEqual(await poll(), { kind: "usage", usage: { usedTokens: 222, at: 2000, source: "VS Code chat" } });
+});
+
+test("a same-size agent rewrite is reclassified before it can count for the previous workspace", async (t) => {
+  const { copilot, copilotLog, read } = setup(t);
+  copilot("agent", workspace, 111, 1);
+  const file = copilotLog("agent");
+  const size = fs.statSync(file).size;
+  assert.equal(await read(), 111);
+  copilot("agent", path.resolve("/work/bar-foo"), 222, 2);
+  assert.equal(fs.statSync(file).size, size);
+  assert.equal(await read(), null);
+});
+
+test("already inspected ambiguous logs do not make a hot poll stale", async (t) => {
+  enableCopilotPreview(t);
+  const { chat, read, copilotLog } = setup(t);
+  chat("chat", [{ promptTokens: 111, modelState: { completedAt: 1000 } }]);
+  for (let index = 0; index < 130; index++) {
+    const file = copilotLog(`unclassified-${index}`);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, lines([{ type: "session.start" }]));
+  }
+  assert.equal(await read(), 111);
+  assert.equal(await read(), 111);
+});
+
+test("an unsupported oversized chat does not hide a supported reply", async (t) => {
+  enableCopilotPreview(t);
+  const { chat, read } = setup(t);
+  chat("older", [{ promptTokens: 111, modelState: { completedAt: 1000 } }]);
+  chat("latest", [{ promptTokens: 222, modelState: { completedAt: 2000 } }]);
+  sizeOf = (file, size) => file.endsWith("older.jsonl") ? 33 * 1024 * 1024 : size;
+  assert.equal(await read(), 222);
+});
+
+test("malformed chat records do not prevent a valid chat from providing context", async (t) => {
+  enableCopilotPreview(t);
+  const { home, chat, read } = setup(t);
+  chat("valid", [{ promptTokens: 111, modelState: { completedAt: 1000 } }]);
+  fs.writeFileSync(path.join(home, "storage", "chatSessions", "malformed.jsonl"), "{ invalid json\n");
+  assert.equal(await read(), 111);
+  assert.equal(await read(), 111);
+});
+
+test("running out of the byte budget prevents additional verified opens", async (t) => {
+  const { chat, read } = setup(t, files, 1);
+  for (let index = 0; index < 12; index++) {
+    chat(`chat-${index}`, [{ promptTokens: 111, modelState: { completedAt: index } }]);
+  }
+  let opened = 0;
+  beforeOpen = () => { opened++; };
+  assert.equal(await read(), undefined);
+  assert.equal(opened, 1);
 });
 
 test("another folder's session is classified from a prefix and then left alone", async (t) => {

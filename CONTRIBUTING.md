@@ -46,17 +46,30 @@ and select **Use VS Code's Version** with **TypeScript: Select TypeScript Versio
 Editor diagnostics may differ from the workspace compiler. Use `npm run check`
 to verify what CI will check.
 
-Press `F5` to launch an Extension Development Host with a development build,
-which includes the experimental context usage. `npm run package` builds and
-checks the Marketplace `.vsix`, which leaves it out; see
-the [invariants](ARCHITECTURE.md#invariants).
+Press `F5` to launch an Extension Development Host. With context usage
+enabled, development builds also read VS Code's shared empty-window chat
+logs and session logs under `~/.claude/projects` and `~/.codex/sessions`.
+Session prefixes can contain conversation content while being checked for
+workspace membership. The retention rules in the README apply to all builds.
+`npm run package`
+builds and checks the Marketplace VSIX, which excludes context usage pending
+live validation. Build a Copilot-only test VSIX with
+`npm run package -- --context-preview --out /tmp/copilot-context.vsix`.
 
-To try the current checkout in your everyday editor, run `npm run install:local`
-and then **Developer: Reload Window**. It packages the Marketplace build and
-installs it over the installed copy with `--force`, because a test build shares
-the installed version number and the editor would otherwise keep the old one.
-It calls `code`; pass `-- --cli <command>` or set `EDITOR_CLI` for another
-editor, such as `code-insiders` or `cursor`.
+To install the preview locally, run `npm run install:local -- --context-preview`
+and then **Developer: Reload Window**. Open a local workspace and enable
+`copilotStatusBar.showContextUsage` in User Settings. The install uses
+`--force` because both builds share the installed version. Pass
+`--cli <command>` after the npm argument separator or set `EDITOR_CLI` to
+choose a different editor.
+
+Before enabling context usage in the Marketplace package, test the preview
+on macOS and Linux with a fresh disposable workspace and both Copilot chat
+and the Copilot agent. Compare the exact tooltip count and source with the
+completed producer record within two polls after it is saved. Also test a
+second workspace, overlapping chats, an unanswered new chat, and toggling the
+setting off. Record editor and provider versions. Use disposable prompts and
+include only sanitized fixture data in test evidence.
 
 ## Making a change
 

@@ -10,6 +10,7 @@ const CONTEXT_MODULES = ["contextParser", "contextReader", "contextSelection", "
 const CONTEXT_MARKERS = [
   CONTEXT_SETTING, "showContextUsage", "session-state", ".claude", ".codex", "/proc/self/fd", "O_NOFOLLOW", "context-usage:",
 ];
+const UNVERIFIED_SOURCE_MARKERS = [".claude", ".codex", "sdk-ts", "vscode_agent_host", "emptyWindowChatSessions"];
 
 // As vsce names them: the readme and changelog lowercased, LICENSE with .txt.
 const PACKAGE_FILES = [
@@ -33,7 +34,7 @@ const VSIX_LIMIT = 100 * 1024;
 const README_START = "<!-- context-usage:start -->";
 const README_END = "<!-- context-usage:end -->";
 
-function marketplaceManifest(manifest) {
+function marketplaceManifest(manifest, contextPreview = false) {
   const copy = structuredClone(manifest);
   delete copy.scripts;
   delete copy.devDependencies;
@@ -45,11 +46,16 @@ function marketplaceManifest(manifest) {
   if (!properties || !Object.hasOwn(properties, CONTEXT_SETTING)) {
     throw new Error(`package.json has no ${CONTEXT_SETTING} setting to remove`);
   }
-  delete properties[CONTEXT_SETTING];
+  if (contextPreview) {
+    properties[CONTEXT_SETTING].description =
+      "Experimental: show the latest Copilot reply context for your local workspace. Reads local VS Code and Copilot session logs, which contain your conversations.";
+  } else {
+    delete properties[CONTEXT_SETTING];
+  }
   return copy;
 }
 
-function withoutContextBlocks(text) {
+function withoutContextBlocks(text, keepContext = false) {
   const lines = text.split(/\r?\n/);
   const kept = [];
   let inside = false;
@@ -61,7 +67,7 @@ function withoutContextBlocks(text) {
     } else if (marker === README_END) {
       if (!inside) throw new Error("context-usage block closed without opening");
       inside = false;
-    } else if (!inside) {
+    } else if (!inside || keepContext) {
       kept.push(line);
     }
   }
@@ -99,14 +105,15 @@ function readZip(buffer) {
   return entries;
 }
 
-function vsixProblems(vsix, { version }) {
+function vsixProblems(vsix, { version, contextPreview = false }) {
   const problems = [];
   const entries = readZip(vsix);
   const names = [...entries.keys()].sort();
   for (const name of names) if (!PACKAGE_FILES.includes(name)) problems.push(`unexpected file ${name}`);
   for (const name of PACKAGE_FILES) if (!entries.has(name)) problems.push(`missing file ${name}`);
 
-  for (const [name, limit] of Object.entries(LIMITS)) {
+  const limits = contextPreview ? { ...LIMITS, "extension/dist/extension.js": 64 * 1024 } : LIMITS;
+  for (const [name, limit] of Object.entries(limits)) {
     const size = entries.get(name)?.length ?? 0;
     if (size > limit) problems.push(`${name} is ${size} bytes, over ${limit}`);
   }
@@ -114,11 +121,13 @@ function vsixProblems(vsix, { version }) {
 
   const text = (name) => entries.get(name)?.toString("utf8") ?? "";
   const bundle = text("extension/dist/extension.js");
+  const unexpectedMarkers = contextPreview ? UNVERIFIED_SOURCE_MARKERS : CONTEXT_MARKERS;
   for (const module of CONTEXT_MODULES) {
-    if (bundle.includes(`// src/${module}.ts`)) problems.push(`bundle contains ${module}`);
+    const present = bundle.includes(`// src/${module}.ts`);
+    if (present !== contextPreview) problems.push(`bundle ${present ? "contains" : "is missing"} ${module}`);
   }
   for (const name of names.filter((entry) => !entry.endsWith(".png"))) {
-    for (const marker of CONTEXT_MARKERS) {
+    for (const marker of unexpectedMarkers) {
       if (text(name).includes(marker)) problems.push(`${name} contains "${marker}"`);
     }
   }
@@ -135,6 +144,12 @@ function vsixProblems(vsix, { version }) {
     if (manifest.scripts) problems.push("manifest has scripts");
     if (manifest.engines?.node) problems.push("manifest has engines.node");
     if (manifest.dependencies) problems.push("manifest has dependencies");
+    if (contextPreview) {
+      const setting = manifest.contributes?.configuration?.properties?.[CONTEXT_SETTING];
+      if (setting?.type !== "boolean" || setting.default !== false || setting.scope !== "application") {
+        problems.push("context setting must be an application-wide opt-in");
+      }
+    }
   }
   return problems;
 }
