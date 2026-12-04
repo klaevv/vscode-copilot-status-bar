@@ -1280,7 +1280,7 @@ test("a failed stat of an omitted cached log keeps the poll incomplete", async (
   assert.equal((await poll()).kind, "incomplete");
 });
 
-test("existing logs that left an untruncated listing yield their slots to newly listed logs", async (t) => {
+test("unlisted logs that still exist yield their slots to listed logs only on a full scan", async (t) => {
   let hidden = false;
   const { chat, home, poll } = setup(t, {
     ...files,
@@ -1295,7 +1295,9 @@ test("existing logs that left an untruncated listing yield their slots to newly 
   hidden = true;
   chat("z-new", [{ promptTokens: 999, modelState: { completedAt: 9000 } }]);
   let result;
-  for (let attempt = 0; attempt < 3 && result?.usage?.usedTokens !== 999; attempt++) result = await poll();
+  const hotPoll = await poll();
+  assert.deepEqual(hotPoll, { kind: "incomplete", usage: { usedTokens: 111, at: 1000, source: "VS Code chat" } });
+  for (let attempt = 0; attempt < 12 && result?.usage?.usedTokens !== 999; attempt++) result = await poll();
   assert.deepEqual(result, { kind: "usage", usage: { usedTokens: 999, at: 9000, source: "VS Code chat" } });
 });
 
