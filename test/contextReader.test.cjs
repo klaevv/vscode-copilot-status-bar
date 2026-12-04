@@ -651,16 +651,26 @@ test("the Node filesystem adapter reads and refreshes a regular chat log", { ski
   assert.equal(await read(), 222);
 });
 
-test("a FIFO planted in a session root does not block the open", { skip: !["darwin", "linux"].includes(process.platform), timeout: 5000 }, async (t) => {
-  const { nodeFiles } = require("../out/logFiles.js");
+test("a FIFO planted in a session root does not block the open", { skip: !["darwin", "linux"].includes(process.platform) }, (t) => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "context-fifo-")));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const fifo = path.join(root, "planted.jsonl");
   execFileSync("mkfifo", [fifo]);
 
-  const handle = await nodeFiles.open(root, fifo);
-  await assert.rejects(handle.stat(), /Not a regular/);
-  await handle.close();
+  execFileSync(process.execPath, ["--eval", `
+    const assert = require("node:assert/strict");
+    const [adapter, root, fifo] = process.argv.slice(1);
+    const { nodeFiles } = require(adapter);
+
+    nodeFiles.open(root, fifo).then(async (handle) => {
+      assert.ok(handle);
+      try {
+        await assert.rejects(handle.stat(), /Not a regular/);
+      } finally {
+        await handle.close();
+      }
+    });
+  `, "--", require.resolve("../out/logFiles.js"), root, fifo], { timeout: 5000, killSignal: "SIGKILL" });
 });
 
 test("a log over the size limit is skipped", async (t) => {
