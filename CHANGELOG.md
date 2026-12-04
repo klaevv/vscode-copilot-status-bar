@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Reach the settings from the status bar: the quota picker has a **Change
+  highlight thresholds and other settings…** entry, and there is a new
+  **Copilot Status Bar: Open Settings** command.
+
 ## 1.2.0
 
 - Choose the percentage of quota used at which the status bar turns yellow and

@@ -47,6 +47,9 @@ without notice.
 The yellow threshold must be lower than the red one. If it is not, or a value is
 not a whole number from 1 to 100, both thresholds use their defaults.
 
+To reach them, click the status bar item and choose **Change highlight thresholds
+and other settings…**, or run **Copilot Status Bar: Open Settings**.
+
 <!-- context-usage:start -->
 ## Context usage (experimental)
 
@@ -125,6 +128,7 @@ Copilot, Claude, and Codex can change without notice. See
 | **Copilot Status Bar: Sign In to GitHub** | Prompt a GitHub sign-in if needed. |
 | **Copilot Status Bar: Show Log** | Open diagnostic output for the latest refresh failures. |
 | **Copilot Status Bar: Set Refresh Interval** | Choose how often the quota is refreshed. |
+| **Copilot Status Bar: Open Settings** | Open this extension's settings, including the highlight thresholds. |
 
 ## Privacy and security
 
