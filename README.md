@@ -41,11 +41,11 @@ without notice.
 | `copilotStatusBar.refreshIntervalSeconds` | `300` | How often to refresh the Copilot quota from GitHub. |
 | `copilotStatusBar.countdownUpdateIntervalSeconds` | `60` | How often the reset countdown ticks, without making a network request. |
 | `copilotStatusBar.displayMode` | `Used` | Show the percentage of quota used (`Used`) or remaining (`Remaining`). |
-| `copilotStatusBar.warningThresholdPercent` | `75` | Percent of quota used (1–100) at which the status bar turns yellow. |
-| `copilotStatusBar.errorThresholdPercent` | `90` | Percent of quota used (1–100) at which the status bar turns red. |
+| `copilotStatusBar.warningThresholdPercent` | `75` | Whole percent of quota used (1–100) at which the status bar turns yellow. |
+| `copilotStatusBar.errorThresholdPercent` | `90` | Whole percent of quota used (1–100) at which the status bar turns red. |
 
 The yellow threshold must be lower than the red one. If it is not, or a value is
-not a number from 1 to 100, both thresholds use their defaults.
+not a whole number from 1 to 100, both thresholds use their defaults.
 
 <!-- context-usage:start -->
 ## Context usage (experimental)

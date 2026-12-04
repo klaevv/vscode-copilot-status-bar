@@ -7,10 +7,10 @@ const CONTEXT_POLL_MS = 5000;
 const DEFAULT = { warning: 75, error: 90 };
 const EXTENSION_PATH = require.resolve("../out/extension.js");
 
-function loadExtension(t, { showContextUsage = true, readContext, readQuota = () => new Promise(() => {}) }) {
+function loadExtension(t, { showContextUsage = true, extraSettings = {}, readContext, readQuota = () => new Promise(() => {}) }) {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const updates = [];
-  const settings = { showContextUsage };
+  const settings = { showContextUsage, ...extraSettings };
   let onConfigurationChange;
   const vscode = {
     window: { createOutputChannel: () => ({}) },
@@ -186,4 +186,15 @@ test("changing a threshold setting re-renders with the new thresholds, and an un
 
   setSetting("warningThresholdPercent", 70);
   assert.deepEqual(updates.at(-1).thresholds, DEFAULT);
+});
+
+test("activation renders with the thresholds already configured", async (t) => {
+  const { updates, activate } = loadExtension(t, {
+    showContextUsage: false,
+    extraSettings: { warningThresholdPercent: 40, errorThresholdPercent: 60 },
+    readQuota: async () => ({ kind: "ok", snapshot: {} }),
+  });
+  activate();
+  await setImmediate();
+  assert.deepEqual(updates.at(-1).thresholds, { warning: 40, error: 60 });
 });

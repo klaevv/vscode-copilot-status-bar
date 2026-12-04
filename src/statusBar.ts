@@ -56,9 +56,8 @@ export class StatusBar {
     this.item.command = "copilotStatusBar.showUsage";
 
     const highlight = snapshot.unlimited ? "none" : highlightFor(snapshot.percentUsed, thresholds);
-    this.item.backgroundColor = HIGHLIGHT_COLORS[highlight]
-      ? new vscode.ThemeColor(HIGHLIGHT_COLORS[highlight])
-      : undefined;
+    const colorId = HIGHLIGHT_COLORS[highlight];
+    this.item.backgroundColor = colorId ? new vscode.ThemeColor(colorId) : undefined;
   }
 }
 

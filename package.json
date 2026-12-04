@@ -105,14 +105,14 @@
           "description": "Choose whether the Copilot quota is shown as used or remaining."
         },
         "copilotStatusBar.warningThresholdPercent": {
-          "type": "number",
+          "type": "integer",
           "default": 75,
           "minimum": 1,
           "maximum": 100,
           "description": "Percent of the Copilot quota used at which the status bar turns yellow. Must be lower than the red threshold, or both fall back to their defaults."
         },
         "copilotStatusBar.errorThresholdPercent": {
-          "type": "number",
+          "type": "integer",
           "default": 90,
           "minimum": 1,
           "maximum": 100,

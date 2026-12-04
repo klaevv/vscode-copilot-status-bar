@@ -85,6 +85,8 @@ test("resolveThresholds falls back to the defaults for settings that are not usa
     [50, Number.POSITIVE_INFINITY],
     [0, 80],
     [50, 101],
+    [75.5, 90],
+    [50, 90.5],
     [80, 80],
     [90, 50],
   ]) {
