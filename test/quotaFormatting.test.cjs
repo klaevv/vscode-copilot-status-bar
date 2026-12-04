@@ -76,7 +76,7 @@ test("resolveThresholds keeps valid custom percentages", () => {
 });
 
 test("resolveThresholds falls back to the defaults for settings that are not usable", () => {
-  assert.deepEqual(DEFAULT_THRESHOLDS, { warning: 75, error: 90 });
+  assert.deepEqual(DEFAULT_THRESHOLDS, { warning: 80, error: 90 });
   for (const [warning, error] of [
     [undefined, undefined],
     ["50", 80],

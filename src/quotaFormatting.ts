@@ -65,7 +65,7 @@ export interface Thresholds {
 
 export type Highlight = "error" | "warning" | "none";
 
-export const DEFAULT_THRESHOLDS: Thresholds = { warning: 75, error: 90 };
+export const DEFAULT_THRESHOLDS: Thresholds = { warning: 80, error: 90 };
 
 function isPercent(value: unknown): value is number {
   return Number.isInteger(value) && (value as number) >= 1 && (value as number) <= 100;

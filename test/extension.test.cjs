@@ -4,7 +4,7 @@ const { setImmediate } = require("node:timers/promises");
 const test = require("node:test");
 
 const CONTEXT_POLL_MS = 5000;
-const DEFAULT = { warning: 75, error: 90 };
+const DEFAULT = { warning: 80, error: 90 };
 const EXTENSION_PATH = require.resolve("../out/extension.js");
 
 function loadExtension(t, { showContextUsage = true, extraSettings = {}, readContext, readQuota = () => new Promise(() => {}) }) {

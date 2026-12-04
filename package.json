@@ -106,7 +106,7 @@
         },
         "copilotStatusBar.warningThresholdPercent": {
           "type": "integer",
-          "default": 75,
+          "default": 80,
           "minimum": 1,
           "maximum": 100,
           "description": "Percent of the Copilot quota used at which the status bar turns yellow. Must be lower than the red threshold, or both fall back to their defaults."

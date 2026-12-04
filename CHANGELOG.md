@@ -4,7 +4,8 @@
 
 - Choose the percentage of quota used at which the status bar turns yellow and
   red with `copilotStatusBar.warningThresholdPercent` and
-  `copilotStatusBar.errorThresholdPercent`. They default to 75 and 90, as before.
+  `copilotStatusBar.errorThresholdPercent`. They default to 80 and 90, so the yellow warning now starts at 80% used instead
+  of 75%.
 - The reset countdown shows days alone (`3d`) when a day or more remains, and
   hours and minutes (`5h 12m`) only inside the last day, so the status bar is
   more compact.

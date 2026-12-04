@@ -9,7 +9,7 @@ class MarkdownString {
   appendText(value) { this.value += value.replace(/[\\`*_{}[\]()#+\-.!<>|~$]/g, "\\$&"); return this; }
 }
 
-function renderItem(t, { planName = "Pro", percentUsed = 50, unlimited = false, thresholds = { warning: 75, error: 90 } } = {}) {
+function renderItem(t, { planName = "Pro", percentUsed = 50, unlimited = false, thresholds = { warning: 80, error: 90 } } = {}) {
   const item = { show() {}, dispose() {} };
   const vscode = {
     MarkdownString,
