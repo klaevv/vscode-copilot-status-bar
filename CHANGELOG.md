@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The reset countdown shows days alone (`3d`) when a day or more remains, and
+  hours and minutes (`5h 12m`) only inside the last day, so the status bar is
+  more compact.
 - A refresh or countdown interval setting that is not a number, or is larger
   than a day, no longer makes the timer fire about every millisecond.
 - The **Show Usage** command is now **Show Quota**, and settings and tooltips

@@ -5,7 +5,8 @@ quota and reset countdown visible in the status bar.
 
 ## Features
 
-- See the percentage of premium requests used or remaining and the time until reset.
+- See the percentage of premium requests used or remaining and the time until reset,
+  shown as days alone from a day out and as hours and minutes inside the last day.
 - Click the status bar item for plan, quota, reset, and last-updated details.
 - Get a yellow warning at 75% used and a red warning at 90% used in either display mode.
 - Keep the countdown current without making extra network requests.
@@ -48,7 +49,7 @@ development build (see [CONTRIBUTING.md](CONTRIBUTING.md)). Turn on
 `copilotStatusBar.showContextUsage` (off by default) to add the size of the
 latest chat context to the status bar:
 
-`Premium 42% used · ctx 21.4k · resets 3d 4h`
+`Premium 42% used · ctx 21.4k · resets 3d`
 
 `ctx 21.4k` means the most recent model call had about 21,400 tokens in context.
 Hover for the exact count. There is no percentage, because the logs do not
