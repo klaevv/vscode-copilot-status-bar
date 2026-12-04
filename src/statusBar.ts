@@ -65,7 +65,6 @@ export class StatusBar {
   }
 }
 
-// The context figure does not depend on GitHub, so every state shows it.
 function contextSegment(context: ContextUsage | null): string {
   return context ? ` · ${formatContextUsage(context)}` : "";
 }
@@ -82,7 +81,6 @@ function renderTooltip(
 ): vscode.MarkdownString {
   const md = new vscode.MarkdownString(undefined, true);
   md.appendMarkdown("**Copilot premium request quota**\n\n");
-  // planName comes from GitHub: as text, a link or image in it stays inert.
   md.appendMarkdown("Plan: ").appendText(snapshot.planName).appendMarkdown("\n\n");
   if (snapshot.unlimited) {
     md.appendMarkdown("Unlimited quota\n\n");

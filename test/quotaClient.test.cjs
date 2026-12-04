@@ -2,8 +2,6 @@ const assert = require("node:assert/strict");
 const Module = require("node:module");
 const test = require("node:test");
 
-// quotaClient's error messages reach the output channel, so they must carry the
-// status and a category only: never text from the response body.
 const SECRET = "account-secret@example.com";
 
 function loadClient(t) {

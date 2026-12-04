@@ -7,9 +7,8 @@ const hook = path.join(__dirname, "..", ".claude", "hooks", "guard-commands.cjs"
 const { classify } = require(hook);
 
 const repo = path.resolve("/repo");
-// `branches` maps a directory to the branch checked out there.
-const decide = (command, branch = "feature", branches = {}) =>
-  classify(command, { cwd: repo, branchOf: (dir) => (dir in branches ? branches[dir] : branch) }).decision;
+const decide = (command, branch = "feature", branchByDirectory = {}) =>
+  classify(command, { cwd: repo, branchOf: (dir) => (dir in branchByDirectory ? branchByDirectory[dir] : branch) }).decision;
 
 const expectAll = (decision, commands, branch) => {
   for (const command of commands) assert.equal(decide(command, branch), decision, command);

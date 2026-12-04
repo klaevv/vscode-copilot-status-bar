@@ -41,8 +41,6 @@ export function resetText(
 ): string {
   if (!resetDate || !Number.isFinite(resetDate.getTime())) return "unknown";
   if (!resetDateHasTime) {
-    // Date-only values have no real time-of-day. Count down to the end of the
-    // named UTC day rather than fabricating a reset at its start.
     const endOfDayUtc = Date.UTC(
       resetDate.getUTCFullYear(),
       resetDate.getUTCMonth(),

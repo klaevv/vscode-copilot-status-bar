@@ -2,12 +2,7 @@ const assert = require("node:assert/strict");
 const Module = require("node:module");
 const test = require("node:test");
 
-// The plan name comes from GitHub. Rendered as Markdown, a link or image in it
-// would show in the hover, and an image would make its own network request.
-// This fake follows VS Code: appendText escapes Markdown syntax, appendMarkdown
-// does not. It checks what the tooltip asks VS Code to render, not VS Code's own
-// escaping. A bare URL is left as is by appendText too; it can render as a link
-// but never as an image.
+// Mirrors VS Code: appendText escapes Markdown syntax, appendMarkdown does not.
 class MarkdownString {
   constructor() { this.value = ""; }
   appendMarkdown(value) { this.value += value; return this; }
@@ -49,7 +44,7 @@ function renderTooltip(t, planName) {
   return item.tooltip.value;
 }
 
-test("the tooltip renders the remote plan name as literal text", (t) => {
+test("the tooltip escapes Markdown in the remote plan name, so no link or image can render", (t) => {
   const value = renderTooltip(t, "![x](https://example.com/a.png) [link](https://example.com)");
   assert.doesNotMatch(value, /(?<!\\)\]\(/, "a Markdown link or image survives");
   assert.match(value, /Plan: \\!\\\[x\\\]/);

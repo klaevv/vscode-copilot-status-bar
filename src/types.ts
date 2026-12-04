@@ -7,14 +7,13 @@ export interface QuotaSnapshot {
   overageEnabled: boolean;
   overageUsed: number;
   resetDate: Date | null;
-  // False when resetDate was derived from a date-only field (no time-of-day is meaningful).
   resetDateHasTime: boolean;
   capturedAt: Date;
 }
 
 export interface ContextUsage {
   usedTokens: number;
-  // When the model call happened, in ms since the epoch, if the log says.
+  // When the usage was recorded, in ms since the epoch; selection falls back to the file's mtime.
   at?: number;
 }
 

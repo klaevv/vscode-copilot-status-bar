@@ -52,8 +52,9 @@ export function parseCopilotUserResponse(
     throw new Error("Copilot quota response had no recognizable quota snapshot");
   }
 
-  // Free plans report "chat"; paid plans report "premium_interactions".
-  const field = snapshots.premium_interactions ?? snapshots.chat;
+  const paidPlanQuota = snapshots.premium_interactions;
+  const freePlanQuota = snapshots.chat;
+  const field = paidPlanQuota ?? freePlanQuota;
   if (!isObject(field)) {
     throw new Error("Copilot quota response had no recognizable quota snapshot");
   }

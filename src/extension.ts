@@ -2,7 +2,7 @@ import * as vscode from "vscode";
 import { createContextReader } from "./contextReader";
 import { supportsContextUsage } from "./logFiles";
 import { readLatestQuota, signIn } from "./quotaClient";
-import { intervalMs, nextQuotaViewState } from "./quotaRefresh";
+import { intervalInputError, intervalMs, nextQuotaViewState } from "./quotaRefresh";
 import { createUsageQuickPickItems, StatusBar } from "./statusBar";
 import { ContextUsage, DisplayMode, QuotaViewState } from "./types";
 
@@ -13,14 +13,11 @@ let quotaViewState: QuotaViewState = { kind: "unavailable" };
 let displayMode: DisplayMode = "Used";
 let contextTimer: NodeJS.Timeout | undefined;
 let lastContext: ContextUsage | null = null;
-// Keep the status bar hidden until there is quota or context information to show.
-let rendered = false;
+let statusBarShown = false;
 const CONTEXT_POLL_MS = 5000;
 
-// Set by the bundler (scripts/build.cjs): false in Marketplace builds. Each
-// use is written out in full so the bundler can fold it to a constant and
-// drop context usage, and every module it imports, from the bundle. Unbundled,
-// as in the unit tests, it is undefined and the feature is built in.
+// False in Marketplace builds (scripts/build.cjs), undefined when unbundled. Write
+// each check out in full: esbuild folds only an inline check, then drops the feature.
 declare const CONTEXT_USAGE_BUILD: boolean | undefined;
 const output = vscode.window.createOutputChannel("Copilot Status Bar");
 
@@ -40,7 +37,6 @@ function readDisplayMode(): DisplayMode {
   return mode === "Remaining" ? "Remaining" : "Used";
 }
 
-// Opt-in: polls local session logs only while the setting is on. No network call.
 function restartContextPolling(context: vscode.ExtensionContext) {
   if (contextTimer) clearInterval(contextTimer);
   contextTimer = undefined;
@@ -60,18 +56,12 @@ function restartContextPolling(context: vscode.ExtensionContext) {
   async function poll() {
     if (reading) return;
     reading = true;
-    // The reader catches its own errors; the flag is cleared regardless, so an
-    // unexpected throw cannot stop polling for the rest of the session.
-    let usage: ContextUsage | null | undefined;
-    try {
-      usage = await readContextUsage(() => contextTimer === timerId);
-    } finally {
+    const usage = await readContextUsage(() => contextTimer === timerId).finally(() => {
       reading = false;
-    }
-    // Drop results that arrive after polling was restarted or disabled.
-    if (contextTimer !== timerId) return;
-    // A failed or interrupted poll keeps the figure from the last complete one.
-    if (usage === undefined || usage?.usedTokens === lastContext?.usedTokens) return;
+    });
+    const pollingRestarted = contextTimer !== timerId;
+    const pollIncomplete = usage === undefined;
+    if (pollingRestarted || pollIncomplete || usage?.usedTokens === lastContext?.usedTokens) return;
     lastContext = usage;
     renderContext();
   }
@@ -80,11 +70,7 @@ function restartContextPolling(context: vscode.ExtensionContext) {
 async function refresh() {
   if (!statusBar) return;
   try {
-    const snapshot = await readLatestQuota();
-    quotaViewState = nextQuotaViewState(
-      quotaViewState,
-      snapshot === null ? { kind: "signedOut" } : { kind: "ok", snapshot },
-    );
+    quotaViewState = nextQuotaViewState(quotaViewState, await readLatestQuota());
     renderQuota();
   } catch (err) {
     output.appendLine(`[${new Date().toLocaleTimeString()}] refresh failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -96,15 +82,13 @@ async function refresh() {
 function renderQuota() {
   if (!statusBar) return;
   statusBar.update(quotaViewState, displayMode, lastContext);
-  rendered = true;
+  statusBarShown = true;
 }
 
-// Context usage is shown in every quota state, not only once quota has loaded.
 function renderContext() {
-  if (rendered || lastContext) renderQuota();
+  if (statusBarShown || lastContext) renderQuota();
 }
 
-// Re-renders the countdown from the cached snapshot only; no network call.
 function tickCountdown() {
   if (quotaViewState.kind === "ok") renderQuota();
 }
@@ -170,7 +154,7 @@ async function setRefreshInterval() {
     const input = await vscode.window.showInputBox({
       title: "Refresh interval in seconds",
       value: String(cfg.refreshIntervalSeconds),
-      validateInput: (v) => (Number.isFinite(Number(v)) && Number(v) >= 60 ? undefined : "Enter a number of seconds, minimum 60"),
+      validateInput: (v) => intervalInputError(v, REFRESH_INTERVAL),
     });
     if (!input) return;
     seconds = Number(input);
@@ -181,7 +165,7 @@ async function setRefreshInterval() {
 
 export function activate(context: vscode.ExtensionContext) {
   displayMode = readDisplayMode();
-  rendered = false;
+  statusBarShown = false;
   statusBar = new StatusBar();
   context.subscriptions.push(statusBar, output);
 

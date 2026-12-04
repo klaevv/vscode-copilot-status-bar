@@ -65,3 +65,13 @@ test("an interval setting a workspace sets to a non-number or a huge value falls
   assert.equal(intervalMs(3_000_000, refresh), 86_400_000);
   assert.equal(intervalMs(Number.POSITIVE_INFINITY, refresh), 300_000);
 });
+
+test("custom refresh interval input rejects values the scheduler would silently cap", () => {
+  const { intervalInputError } = require("../out/quotaRefresh.js");
+  const refresh = { minSeconds: 60, defaultSeconds: 300 };
+  assert.equal(intervalInputError("60", refresh), undefined);
+  assert.equal(intervalInputError("86400", refresh), undefined);
+  assert.match(intervalInputError("172800", refresh), /60 to 86400/);
+  assert.match(intervalInputError("59", refresh), /60 to 86400/);
+  assert.match(intervalInputError("abc", refresh), /60 to 86400/);
+});

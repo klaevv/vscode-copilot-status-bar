@@ -1,4 +1,5 @@
 const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const promises = require("node:fs/promises");
 const os = require("node:os");
@@ -8,8 +9,6 @@ const Module = require("node:module");
 const workspace = path.resolve("/work/foo-bar");
 const workspaceProjects = workspace.replace(/[^a-zA-Z0-9]/g, "-");
 
-// The reader is shell code, so it runs here against a stand-in for the VS Code
-// workspace, a spy on its file access, and a temporary home directory.
 const uri = (fsPath) => ({ fsPath, scheme: "file", toString: () => fsPath });
 let folders = [];
 let reads = [];
@@ -111,7 +110,6 @@ function setup(t, injectedFiles = files, readBudgetBytes) {
     home,
     copilotLog,
     usageRecord,
-    // undefined: the poll failed or was cut short, and the status bar keeps its figure.
     read: async (isActive = () => true) => {
       const usage = await read(isActive);
       return usage === undefined ? undefined : usage?.usedTokens ?? null;
@@ -282,7 +280,6 @@ test("a linked session root or tool directory is followed", { skip: process.plat
   fs.symlinkSync(path.join(home, "outside"), root, "dir");
   assert.equal(await read(), 111);
 
-  // A dotfile manager links the whole tool directory, e.g. ~/.claude.
   claude("mine", workspace, 222, 2);
   fs.renameSync(path.join(home, ".claude"), path.join(home, "dotfiles-claude"));
   fs.symlinkSync(path.join(home, "dotfiles-claude"), path.join(home, ".claude"), "dir");
@@ -402,7 +399,6 @@ test("a log that failed to read is not read again until it changes", async (t) =
   copilot("bad", workspace, 222, 2);
   await read(); // classify both
   unreadable = (file) => file === copilotLog("bad");
-  // Changing the log forces a read that fails.
   fs.appendFileSync(copilotLog("bad"), "\n");
   assert.equal(await read(), 111);
   reads = [];
@@ -474,7 +470,6 @@ test("Codex sessions are found by day and matched by folder", async (t) => {
 test("a large log is read in bounded chunks", async (t) => {
   const { read, copilot, copilotLog, usageRecord } = setup(t);
   copilot("a", workspace, 111, 1);
-  // About 6 MB of records, then one line longer than a chunk, then the latest usage.
   const filler = lines(Array.from({ length: 60_000 }, () => usageRecord(111, 1)));
   const longLine = JSON.stringify({ type: "tool.output", data: "x".repeat(5 * 1024 * 1024) }) + "\n";
   fs.appendFileSync(copilotLog("a"), filler + longLine + lines([usageRecord(222, 2)]));
@@ -592,7 +587,6 @@ function usePlatform(t, platform) {
   t.after(() => Object.defineProperty(process, "platform", original));
 }
 
-// Emulates Linux on the real filesystem, so it needs POSIX paths.
 test("the Linux adapter closes unverified handles before either read phase", { skip: process.platform === "win32" }, async (t) => {
   usePlatform(t, "linux");
   const { home, read, chat, copilot, copilotLog } = setup(t, null);
@@ -657,6 +651,28 @@ test("the Node filesystem adapter reads and refreshes a regular chat log", { ski
   assert.equal(await read(), 222);
 });
 
+test("a FIFO planted in a session root does not block the open", { skip: !["darwin", "linux"].includes(process.platform) }, (t) => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "context-fifo-")));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const fifo = path.join(root, "planted.jsonl");
+  execFileSync("mkfifo", [fifo]);
+
+  execFileSync(process.execPath, ["--eval", `
+    const assert = require("node:assert/strict");
+    const [adapter, root, fifo] = process.argv.slice(1);
+    const { nodeFiles } = require(adapter);
+
+    nodeFiles.open(root, fifo).then(async (handle) => {
+      assert.ok(handle);
+      try {
+        await assert.rejects(handle.stat(), /Not a regular/);
+      } finally {
+        await handle.close();
+      }
+    });
+  `, "--", require.resolve("../out/logFiles.js"), root, fifo], { timeout: 5000, killSignal: "SIGKILL" });
+});
+
 test("a log over the size limit is skipped", async (t) => {
   const { read, copilot, copilotLog } = setup(t);
   copilot("small", workspace, 111, 1);
@@ -679,10 +695,8 @@ test("a session without a log is not stat'ed every poll", async (t) => {
     assert.equal(await read(), 111);
     attempts.push(stats.includes(copilotLog("empty")) ? 1 : 0);
   }
-  // Retried after 1, 2, 4, and 8 polls.
   assert.deepEqual(attempts, [1, 1, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0]);
 
-  // A log written soon after is still found.
   stats = [];
   copilot("empty", workspace, 222, 2);
   for (let poll = 0; poll < 12 && (await read()) !== 222; poll++);
@@ -691,7 +705,6 @@ test("a session without a log is not stat'ed every poll", async (t) => {
 
 const KiB = 1024;
 const bytesRead = () => reads.reduce((sum, r) => sum + r.length, 0);
-// A Copilot log whose usage record follows `padding` bytes of other events.
 function paddedCopilot(copilotLog, usageRecord, name, used, second, padding) {
   const file = copilotLog(name);
   fs.mkdirSync(path.dirname(file), { recursive: true });

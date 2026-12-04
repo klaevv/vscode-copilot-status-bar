@@ -1,26 +1,17 @@
 "use strict";
 
-// Pure helpers for the Marketplace package: what goes in, and the check that
-// the built .vsix holds exactly that. scripts/package.cjs does the I/O.
-
 const zlib = require("node:zlib");
 
 const CONTEXT_SETTING = "copilotStatusBar.showContextUsage";
 
-// The source modules of context usage. The release bundle must contain none
-// of them; test/marketplace.test.cjs checks this list against src/.
 const CONTEXT_MODULES = ["contextParser", "contextReader", "contextSelection", "contextSources", "logFiles", "sessionLog"];
 
-// Text that appears only in context-usage code and docs, checked in every text
-// file of the package, in case code is inlined under another module's name.
-// "context-usage:" catches a block marker the stripper did not recognise.
+// Checked in every packaged text file, in case context code is inlined under another name.
 const CONTEXT_MARKERS = [
   CONTEXT_SETTING, "showContextUsage", "session-state", ".claude", ".codex", "/proc/self/fd", "O_NOFOLLOW", "context-usage:",
 ];
 
-// Every file in the package, as vsce names them: it lowercases the readme and
-// changelog and adds .txt to LICENSE. scripts/package.cjs stages the sources.
-// Anything else fails the check.
+// As vsce names them: the readme and changelog lowercased, LICENSE with .txt.
 const PACKAGE_FILES = [
   "[Content_Types].xml",
   "extension.vsixmanifest",
@@ -42,15 +33,12 @@ const VSIX_LIMIT = 100 * 1024;
 const README_START = "<!-- context-usage:start -->";
 const README_END = "<!-- context-usage:end -->";
 
-// The manifest published to the Marketplace: no context-usage setting, and
-// nothing that only matters for development.
 function marketplaceManifest(manifest) {
   const copy = structuredClone(manifest);
   delete copy.scripts;
   delete copy.devDependencies;
   delete copy.sideEffects;
-  // engines.node is the Node.js that builds the package. The extension runs on
-  // VS Code's own Node.js, so publishing it would misstate a requirement.
+  // The Node.js that builds the package; the extension runs on VS Code's own.
   delete copy.engines?.node;
   copy.main = "./dist/extension.js";
   const properties = copy.contributes?.configuration?.properties;
@@ -61,8 +49,6 @@ function marketplaceManifest(manifest) {
   return copy;
 }
 
-// Markdown without the blocks between context-usage markers. The README and
-// the changelog mark what describes context usage.
 function withoutContextBlocks(text) {
   const lines = text.split(/\r?\n/);
   const kept = [];
@@ -80,12 +66,11 @@ function withoutContextBlocks(text) {
     }
   }
   if (inside) throw new Error("context-usage block is not closed");
-  // A changelog's Unreleased section left empty by the strip is dropped too.
-  return kept.join("\n").replace(/\n{3,}/g, "\n\n").replace(/^## Unreleased[ \t]*\n\n(?=## )/m, "");
+  const emptyUnreleasedSection = /^## Unreleased[ \t]*\n\n(?=## )/m;
+  return kept.join("\n").replace(/\n{3,}/g, "\n\n").replace(emptyUnreleasedSection, "");
 }
 
-// Reads a zip archive's entries: name to contents. Stored and deflated
-// entries only, which is what vsce writes.
+// Stored and deflated entries only, which is what vsce writes.
 function readZip(buffer) {
   const END = 0x06054b50;
   let end = buffer.length - 22;
@@ -114,7 +99,6 @@ function readZip(buffer) {
   return entries;
 }
 
-// Every way the package differs from what may be published; empty when it is fine.
 function vsixProblems(vsix, { version }) {
   const problems = [];
   const entries = readZip(vsix);

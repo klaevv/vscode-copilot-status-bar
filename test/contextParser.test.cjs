@@ -117,13 +117,11 @@ test("retained chat state keeps token fields and drops conversation text", () =>
 test("a chat parser still applies edits after dropping text between pieces", () => {
   const parser = createChatSessionParser();
   parser.feed(log(initial([{ message: { text: "x".repeat(100_000) }, response: [] }])));
-  // Edits into dropped fields are ignored; edits along kept paths apply.
   parser.feed(log({ kind: 2, k: ["requests", 0, "response"], v: [{ value: "reply" }] }));
   parser.feed(log({ kind: 1, k: ["requests", 0, "result"], v: { metadata: { promptTokens: 50 }, details: "d" } }));
   assert.deepEqual(parser.feed(log({ kind: 1, k: ["requests", 0, "result", "metadata", "outputTokens"], v: 5 })), {
     usedTokens: 55,
   });
-  // A whole request replaced, then one of its fields updated.
   parser.feed(log({ kind: 1, k: ["requests", 0], v: { promptTokens: 1, response: ["r"] } }));
   assert.deepEqual(parser.feed(log({ kind: 1, k: ["requests", 0, "promptTokens"], v: 70 })), { usedTokens: 70 });
 });
