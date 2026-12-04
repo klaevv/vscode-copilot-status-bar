@@ -1,10 +1,14 @@
 import * as vscode from "vscode";
-import { formatContextUsage, formatResetDate, formatQuotaUsage, resetText } from "./quotaFormatting";
+import { formatContextUsage, formatResetDate, formatQuotaUsage, highlightFor, resetText } from "./quotaFormatting";
 import { ContextUsage, DisplayMode, QuotaSnapshot, QuotaViewState } from "./types";
+import type { Thresholds } from "./quotaFormatting";
 
 const STATUS_BAR_PRIORITY = 100;
-const WARNING_THRESHOLD = 75;
-const ERROR_THRESHOLD = 90;
+const HIGHLIGHT_COLORS = {
+  error: "statusBarItem.errorBackground",
+  warning: "statusBarItem.warningBackground",
+  none: undefined,
+} as const;
 
 export class StatusBar {
   private item: vscode.StatusBarItem;
@@ -17,7 +21,7 @@ export class StatusBar {
     this.item.dispose();
   }
 
-  update(state: QuotaViewState, displayMode: DisplayMode, context: ContextUsage | null) {
+  update(state: QuotaViewState, displayMode: DisplayMode, context: ContextUsage | null, thresholds: Thresholds) {
     switch (state.kind) {
       case "signedOut":
         this.item.text = `$(github) Sign in${contextSegment(context)}`;
@@ -32,7 +36,7 @@ export class StatusBar {
         this.item.backgroundColor = undefined;
         break;
       case "ok":
-        this.renderSnapshot(state.snapshot, state.stale, displayMode, context);
+        this.renderSnapshot(state.snapshot, state.stale, displayMode, context, thresholds);
         break;
     }
     this.item.show();
@@ -43,6 +47,7 @@ export class StatusBar {
     stale: boolean,
     displayMode: DisplayMode,
     context: ContextUsage | null,
+    thresholds: Thresholds,
   ) {
     const label = formatQuotaUsage(snapshot, displayMode);
     const staleSuffix = stale ? " (stale)" : "";
@@ -50,18 +55,9 @@ export class StatusBar {
     this.item.tooltip = renderTooltip(snapshot, stale, label, context);
     this.item.command = "copilotStatusBar.showUsage";
 
-    if (!snapshot.unlimited) {
-      const used = snapshot.percentUsed;
-      if (used >= ERROR_THRESHOLD) {
-        this.item.backgroundColor = new vscode.ThemeColor("statusBarItem.errorBackground");
-      } else if (used >= WARNING_THRESHOLD) {
-        this.item.backgroundColor = new vscode.ThemeColor("statusBarItem.warningBackground");
-      } else {
-        this.item.backgroundColor = undefined;
-      }
-    } else {
-      this.item.backgroundColor = undefined;
-    }
+    const highlight = snapshot.unlimited ? "none" : highlightFor(snapshot.percentUsed, thresholds);
+    const colorId = HIGHLIGHT_COLORS[highlight];
+    this.item.backgroundColor = colorId ? new vscode.ThemeColor(colorId) : undefined;
   }
 }
 

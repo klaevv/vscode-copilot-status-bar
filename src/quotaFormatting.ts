@@ -29,7 +29,7 @@ export function formatDuration(totalSeconds: number): string {
   const days = Math.floor(totalSeconds / 86400);
   const hours = Math.floor((totalSeconds % 86400) / 3600);
   const minutes = Math.floor((totalSeconds % 3600) / 60);
-  if (days > 0) return `${days}d ${hours}h`;
+  if (days > 0) return `${days}d`;
   if (hours > 0) return `${hours}h ${minutes}m`;
   return `${minutes}m`;
 }
@@ -56,4 +56,28 @@ export function formatResetDate(resetDate: Date, resetDateHasTime: boolean): str
   return resetDateHasTime
     ? resetDate.toLocaleString()
     : resetDate.toLocaleDateString(undefined, { timeZone: "UTC" });
+}
+
+export interface Thresholds {
+  warning: number;
+  error: number;
+}
+
+export type Highlight = "error" | "warning" | "none";
+
+export const DEFAULT_THRESHOLDS: Thresholds = { warning: 80, error: 90 };
+
+function isPercent(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 100;
+}
+
+export function resolveThresholds(warning: unknown, error: unknown): Thresholds {
+  if (!isPercent(warning) || !isPercent(error) || warning >= error) return DEFAULT_THRESHOLDS;
+  return { warning, error };
+}
+
+export function highlightFor(percentUsed: number, { warning, error }: Thresholds): Highlight {
+  if (percentUsed >= error) return "error";
+  if (percentUsed >= warning) return "warning";
+  return "none";
 }

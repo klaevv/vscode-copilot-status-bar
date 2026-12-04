@@ -9,11 +9,11 @@ class MarkdownString {
   appendText(value) { this.value += value.replace(/[\\`*_{}[\]()#+\-.!<>|~$]/g, "\\$&"); return this; }
 }
 
-function renderTooltip(t, planName) {
+function renderItem(t, { planName = "Pro", percentUsed = 50, unlimited = false, thresholds = { warning: 80, error: 90 } } = {}) {
   const item = { show() {}, dispose() {} };
   const vscode = {
     MarkdownString,
-    ThemeColor: class {},
+    ThemeColor: class { constructor(id) { this.id = id; } },
     StatusBarAlignment: { Left: 1 },
     window: { createStatusBarItem: () => item },
   };
@@ -31,21 +31,36 @@ function renderTooltip(t, planName) {
     snapshot: {
       planName,
       entitlement: 300,
-      unlimited: false,
-      percentRemaining: 50,
-      percentUsed: 50,
+      unlimited,
+      percentRemaining: 100 - percentUsed,
+      percentUsed,
       overageEnabled: false,
       overageUsed: 0,
       resetDate: null,
       resetDateHasTime: false,
       capturedAt: new Date(0),
     },
-  }, "Used", null);
-  return item.tooltip.value;
+  }, "Used", null, thresholds);
+  return item;
+}
+
+function renderTooltip(t, planName) {
+  return renderItem(t, { planName }).tooltip.value;
 }
 
 test("the tooltip escapes Markdown in the remote plan name, so no link or image can render", (t) => {
   const value = renderTooltip(t, "![x](https://example.com/a.png) [link](https://example.com)");
   assert.doesNotMatch(value, /(?<!\\)\]\(/, "a Markdown link or image survives");
   assert.match(value, /Plan: \\!\\\[x\\\]/);
+});
+
+test("the background turns yellow and red at the configured thresholds", (t) => {
+  const thresholds = { warning: 40, error: 60 };
+  assert.equal(renderItem(t, { percentUsed: 39, thresholds }).backgroundColor, undefined);
+  assert.equal(renderItem(t, { percentUsed: 40, thresholds }).backgroundColor.id, "statusBarItem.warningBackground");
+  assert.equal(renderItem(t, { percentUsed: 60, thresholds }).backgroundColor.id, "statusBarItem.errorBackground");
+});
+
+test("unlimited quota is never highlighted", (t) => {
+  assert.equal(renderItem(t, { unlimited: true, percentUsed: 100 }).backgroundColor, undefined);
 });

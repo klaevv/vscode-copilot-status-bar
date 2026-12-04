@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import { createContextReader } from "./contextReader";
 import { supportsContextUsage } from "./logFiles";
 import { readLatestQuota, signIn } from "./quotaClient";
+import { DEFAULT_THRESHOLDS, resolveThresholds, Thresholds } from "./quotaFormatting";
 import { intervalInputError, intervalMs, nextQuotaViewState } from "./quotaRefresh";
 import { createUsageQuickPickItems, StatusBar } from "./statusBar";
 import { ContextUsage, DisplayMode, QuotaViewState } from "./types";
@@ -11,6 +12,7 @@ let countdownTimer: NodeJS.Timeout | undefined;
 let statusBar: StatusBar | undefined;
 let quotaViewState: QuotaViewState = { kind: "unavailable" };
 let displayMode: DisplayMode = "Used";
+let thresholds: Thresholds = DEFAULT_THRESHOLDS;
 let contextTimer: NodeJS.Timeout | undefined;
 let lastContext: ContextUsage | null = null;
 let statusBarShown = false;
@@ -35,6 +37,14 @@ function getConfig() {
 function readDisplayMode(): DisplayMode {
   const mode = vscode.workspace.getConfiguration("copilotStatusBar").get<string>("displayMode");
   return mode === "Remaining" ? "Remaining" : "Used";
+}
+
+function readThresholds(): Thresholds {
+  const c = vscode.workspace.getConfiguration("copilotStatusBar");
+  return resolveThresholds(
+    c.get<unknown>("warningThresholdPercent", DEFAULT_THRESHOLDS.warning),
+    c.get<unknown>("errorThresholdPercent", DEFAULT_THRESHOLDS.error),
+  );
 }
 
 function restartContextPolling(context: vscode.ExtensionContext) {
@@ -80,7 +90,7 @@ async function refresh() {
 
 function renderQuota() {
   if (!statusBar) return;
-  statusBar.update(quotaViewState, displayMode, lastContext);
+  statusBar.update(quotaViewState, displayMode, lastContext, thresholds);
   statusBarShown = true;
 }
 
@@ -164,6 +174,7 @@ async function setRefreshInterval() {
 
 export function activate(context: vscode.ExtensionContext) {
   displayMode = readDisplayMode();
+  thresholds = readThresholds();
   statusBarShown = false;
   statusBar = new StatusBar();
   context.subscriptions.push(statusBar, output);
@@ -186,6 +197,13 @@ export function activate(context: vscode.ExtensionContext) {
       }
       if (e.affectsConfiguration("copilotStatusBar.displayMode")) {
         displayMode = readDisplayMode();
+        tickCountdown();
+      }
+      if (
+        e.affectsConfiguration("copilotStatusBar.warningThresholdPercent") ||
+        e.affectsConfiguration("copilotStatusBar.errorThresholdPercent")
+      ) {
+        thresholds = readThresholds();
         tickCountdown();
       }
       if (

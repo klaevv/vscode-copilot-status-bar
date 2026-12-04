@@ -5,9 +5,11 @@ quota and reset countdown visible in the status bar.
 
 ## Features
 
-- See the percentage of premium requests used or remaining and the time until reset.
+- See the percentage of premium requests used or remaining and the time until reset,
+  shown as days alone from a day out and as hours and minutes inside the last day.
 - Click the status bar item for plan, quota, reset, and last-updated details.
-- Get a yellow warning at 75% used and a red warning at 90% used in either display mode.
+- Get a yellow warning at 80% used and a red warning at 90% used in either display
+  mode, or move those thresholds with the settings below.
 - Keep the countdown current without making extra network requests.
 - Reuse your existing VS Code GitHub sign-in, with an explicit sign-in command
   available when needed.
@@ -39,6 +41,11 @@ without notice.
 | `copilotStatusBar.refreshIntervalSeconds` | `300` | How often to refresh the Copilot quota from GitHub. |
 | `copilotStatusBar.countdownUpdateIntervalSeconds` | `60` | How often the reset countdown ticks, without making a network request. |
 | `copilotStatusBar.displayMode` | `Used` | Show the percentage of quota used (`Used`) or remaining (`Remaining`). |
+| `copilotStatusBar.warningThresholdPercent` | `80` | Whole percent of quota used (1–100) at which the status bar turns yellow. |
+| `copilotStatusBar.errorThresholdPercent` | `90` | Whole percent of quota used (1–100) at which the status bar turns red. |
+
+The yellow threshold must be lower than the red one. If it is not, or a value is
+not a whole number from 1 to 100, both thresholds use their defaults.
 
 <!-- context-usage:start -->
 ## Context usage (experimental)
@@ -48,7 +55,7 @@ development build (see [CONTRIBUTING.md](CONTRIBUTING.md)). Turn on
 `copilotStatusBar.showContextUsage` (off by default) to add the size of the
 latest chat context to the status bar:
 
-`Premium 42% used · ctx 21.4k · resets 3d 4h`
+`Premium 42% used · ctx 21.4k · resets 3d`
 
 `ctx 21.4k` means the most recent model call had about 21,400 tokens in context.
 Hover for the exact count. There is no percentage, because the logs do not
