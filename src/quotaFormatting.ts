@@ -57,3 +57,27 @@ export function formatResetDate(resetDate: Date, resetDateHasTime: boolean): str
     ? resetDate.toLocaleString()
     : resetDate.toLocaleDateString(undefined, { timeZone: "UTC" });
 }
+
+export interface Thresholds {
+  warning: number;
+  error: number;
+}
+
+export type Highlight = "error" | "warning" | "none";
+
+export const DEFAULT_THRESHOLDS: Thresholds = { warning: 75, error: 90 };
+
+function isPercent(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 1 && value <= 100;
+}
+
+export function resolveThresholds(warning: unknown, error: unknown): Thresholds {
+  if (!isPercent(warning) || !isPercent(error) || warning >= error) return DEFAULT_THRESHOLDS;
+  return { warning, error };
+}
+
+export function highlightFor(percentUsed: number, { warning, error }: Thresholds): Highlight {
+  if (percentUsed >= error) return "error";
+  if (percentUsed >= warning) return "warning";
+  return "none";
+}

@@ -1,10 +1,13 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const {
+  DEFAULT_THRESHOLDS,
   formatDuration,
+  highlightFor,
   formatQuotaUsage,
   percentUsed,
   resetText,
+  resolveThresholds,
 } = require("../out/quotaFormatting.js");
 
 test("formatQuotaUsage labels used and remaining quota", () => {
@@ -65,4 +68,35 @@ test("resetText counts date-only values through the end of their UTC day", () =>
 test("resetText handles missing and invalid dates", () => {
   assert.equal(resetText(null, true, 0), "unknown");
   assert.equal(resetText(new Date("invalid"), true, 0), "unknown");
+});
+
+test("resolveThresholds keeps valid custom percentages", () => {
+  assert.deepEqual(resolveThresholds(50, 80), { warning: 50, error: 80 });
+  assert.deepEqual(resolveThresholds(1, 100), { warning: 1, error: 100 });
+});
+
+test("resolveThresholds falls back to the defaults for settings that are not usable", () => {
+  assert.deepEqual(DEFAULT_THRESHOLDS, { warning: 75, error: 90 });
+  for (const [warning, error] of [
+    [undefined, undefined],
+    ["50", 80],
+    [50, "80"],
+    [Number.NaN, 80],
+    [50, Number.POSITIVE_INFINITY],
+    [0, 80],
+    [50, 101],
+    [80, 80],
+    [90, 50],
+  ]) {
+    assert.deepEqual(resolveThresholds(warning, error), DEFAULT_THRESHOLDS, `${warning}, ${error}`);
+  }
+});
+
+test("highlightFor switches exactly at each threshold", () => {
+  const thresholds = { warning: 50, error: 80 };
+  assert.equal(highlightFor(49, thresholds), "none");
+  assert.equal(highlightFor(50, thresholds), "warning");
+  assert.equal(highlightFor(79, thresholds), "warning");
+  assert.equal(highlightFor(80, thresholds), "error");
+  assert.equal(highlightFor(100, thresholds), "error");
 });

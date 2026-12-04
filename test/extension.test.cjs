@@ -4,6 +4,7 @@ const { setImmediate } = require("node:timers/promises");
 const test = require("node:test");
 
 const CONTEXT_POLL_MS = 5000;
+const DEFAULT = { warning: 75, error: 90 };
 const EXTENSION_PATH = require.resolve("../out/extension.js");
 
 function loadExtension(t, { showContextUsage = true, readContext, readQuota = () => new Promise(() => {}) }) {
@@ -30,7 +31,7 @@ function loadExtension(t, { showContextUsage = true, readContext, readQuota = ()
     "./quotaClient": { readLatestQuota: readQuota },
     "./statusBar": {
       StatusBar: class {
-        update(state, _displayMode, usage) { updates.push({ state, usage }); }
+        update(state, _displayMode, usage, thresholds) { updates.push({ state, usage, thresholds }); }
         dispose() {}
       },
     },
@@ -54,6 +55,10 @@ function loadExtension(t, { showContextUsage = true, readContext, readQuota = ()
       settings.showContextUsage = value;
       onConfigurationChange({ affectsConfiguration: (key) => key === "copilotStatusBar.showContextUsage" });
     },
+    setSetting: (name, value) => {
+      settings[name] = value;
+      onConfigurationChange({ affectsConfiguration: (key) => key === `copilotStatusBar.${name}` });
+    },
     pollTick: () => t.mock.timers.tick(CONTEXT_POLL_MS),
   };
 }
@@ -69,11 +74,11 @@ test("local context renders before the first quota refresh settles", async (t) =
 
   activate();
   await setImmediate();
-  assert.deepEqual(updates, [{ state: { kind: "unavailable" }, usage: contextUsage }]);
+  assert.deepEqual(updates, [{ state: { kind: "unavailable" }, usage: contextUsage, thresholds: DEFAULT }]);
 
   settleQuota({ kind: "signedOut" });
   await setImmediate();
-  assert.deepEqual(updates.at(-1), { state: { kind: "signedOut" }, usage: contextUsage });
+  assert.deepEqual(updates.at(-1), { state: { kind: "signedOut" }, usage: contextUsage, thresholds: DEFAULT });
 });
 
 test("turning the setting off removes the figure and stops polling", async (t) => {
@@ -164,4 +169,21 @@ test("turning the setting back on resumes polling and shows the figure", async (
   pollTick();
   await setImmediate();
   assert.equal(updates.at(-1).usage.usedTokens, 2000);
+});
+
+test("changing a threshold setting re-renders with the new thresholds, and an unusable one falls back to the defaults", async (t) => {
+  const { updates, activate, setSetting } = loadExtension(t, {
+    showContextUsage: false,
+    readQuota: async () => ({ kind: "ok", snapshot: {} }),
+  });
+  activate();
+  await setImmediate();
+  assert.deepEqual(updates.at(-1).thresholds, DEFAULT);
+
+  setSetting("warningThresholdPercent", 40);
+  setSetting("errorThresholdPercent", 60);
+  assert.deepEqual(updates.at(-1).thresholds, { warning: 40, error: 60 });
+
+  setSetting("warningThresholdPercent", 70);
+  assert.deepEqual(updates.at(-1).thresholds, DEFAULT);
 });
