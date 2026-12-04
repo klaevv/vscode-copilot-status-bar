@@ -32,4 +32,4 @@ Anything that widens what the extension reaches, stores, or runs, or who control
 
 ## Verification
 
-`npm run check` passes, and a behavior change gets a regression test. Coverage and mutation score stay at 80% or above, with 90% as the target. `npm run mutation` measures the score; it fails below the floor set in `stryker.config.json`, which sits at the 67% that CI measures on Linux until the score reaches 80% (TODO(#67)). Exercise host behavior in F5.
+`npm run check` passes, and a behavior change gets a regression test. Coverage and mutation score stay at 80% or above, with 90% as the target. `npm run mutation` measures the mutation score and fails below the 80% floor. Exercise host behavior in F5.

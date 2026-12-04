@@ -26,8 +26,8 @@ test("Stryker lists every test file that loads compiled src, except the bundle t
   assert.deepEqual([...config.tap.testFiles].sort(), loadingCompiledSrc);
 });
 
-test("Stryker reports against the 80% floor and 90% target and breaks no lower than the measured score", () => {
+test("Stryker enforces the 80% floor and reports against the 90% target", () => {
   assert.equal(config.thresholds.low, 80);
   assert.equal(config.thresholds.high, 90);
-  assert.ok(config.thresholds.break >= 67 && config.thresholds.break <= 80);
+  assert.equal(config.thresholds.break, 80);
 });
