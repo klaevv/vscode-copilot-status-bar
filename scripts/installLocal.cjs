@@ -6,13 +6,12 @@ const os = require("node:os");
 const path = require("node:path");
 
 const DEFAULT_EDITOR_CLI = "code";
-const USAGE = "Usage: npm run install:local -- [--cli <editor command>] [--context-preview]";
+const USAGE = "Usage: npm run install:local -- [--cli <editor command>]";
 
 function editorCli(argv, env) {
   let cli;
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index];
-    if (arg === "--context-preview") continue;
     if (cli !== undefined || (arg !== "--cli" && !arg.startsWith("--cli="))) throw new Error(USAGE);
     cli = arg === "--cli" ? argv[++index] : arg.slice("--cli=".length);
     if (!cli || cli.startsWith("-")) throw new Error(USAGE);
@@ -32,8 +31,7 @@ function main() {
   const stage = fs.mkdtempSync(path.join(os.tmpdir(), "copilot-status-bar-install-"));
   const vsix = path.join(stage, "local.vsix");
   try {
-    const preview = args.includes("--context-preview") ? ["--context-preview"] : [];
-    execFileSync(process.execPath, [path.join(__dirname, "package.cjs"), "--out", vsix, ...preview], { stdio: "inherit" });
+    execFileSync(process.execPath, [path.join(__dirname, "package.cjs"), "--out", vsix], { stdio: "inherit" });
     execFileSync(cli, installArgs(vsix), { stdio: "inherit", shell: process.platform === "win32" });
   } finally {
     fs.rmSync(stage, { recursive: true, force: true });

@@ -11,6 +11,7 @@ quota and reset countdown visible in the status bar.
 - Get a yellow status bar at 80% used and a red one at 90% used in either display
   mode, or move those thresholds with the settings below.
 - Keep the countdown current without making extra network requests.
+- Optionally show the latest reply’s context token count beside the quota.
 - Reuse your existing VS Code GitHub sign-in, with an explicit sign-in command
   available when needed.
 
@@ -43,6 +44,7 @@ without notice.
 | `copilotStatusBar.displayMode` | `Used` | Show the percentage of quota used (`Used`) or remaining (`Remaining`). |
 | `copilotStatusBar.yellowThresholdPercent` | `80` | Whole percent of quota used (1–100) at which the status bar turns yellow. |
 | `copilotStatusBar.redThresholdPercent` | `90` | Whole percent of quota used (1–100) at which the status bar turns red. |
+| `copilotStatusBar.showContextUsage` | `false` | Show the latest reply’s context token count. Reads local session logs when enabled. |
 
 The yellow threshold must be lower than the red one. If it is not, or a value is
 not a whole number from 1 to 100, both thresholds use their defaults.
@@ -51,11 +53,9 @@ To open these settings, run **Copilot Status Bar: Open Settings**. Once a quota
 is showing, you can also click the status bar item and choose **Change highlight
 thresholds and other settings…**.
 
-<!-- context-usage:start -->
-## Context usage (experimental)
+## Context usage
 
-In the Copilot context preview, turn on
-`copilotStatusBar.showContextUsage` in User Settings. It is off by default.
+Turn on `copilotStatusBar.showContextUsage` in User Settings. It is off by default.
 
 `Premium 42% used · ctx 21.4k · resets 3d`
 
@@ -65,14 +65,16 @@ time. The count describes one model call and can fall after compaction or
 when a newer reply comes from a smaller chat. The chat widget may show a
 different figure when it uses a different token breakdown or rounding.
 
-The feature checks every five seconds for saved usage from VS Code chat and
-the Copilot agent, including Copilot CLI sessions started in an open folder.
+The feature checks every five seconds for saved usage from VS Code chat,
+Copilot, Claude, and Codex. It matches agent sessions to open local folders.
+In a desktop window without a folder, it checks VS Code’s shared empty-window
+chat logs.
 It checks older sessions again during a full scan about once a minute.
 Switching chats does not move the figure. A new chat can have no saved usage
 until its first reply. A stale label means some sessions could not be checked.
 The best verified count can still update as readable sessions record newer replies.
 
-Context usage requires a local workspace on macOS 11 or later or Linux with
+Context usage requires macOS 11 or later or Linux with
 access to `/proc/self/fd`. Quota and reset countdown remain available on other
 platforms. Context usage reads internal log formats that can change with editor
 or agent updates. Moved tool homes are unavailable. The reader skips chat
@@ -83,8 +85,6 @@ Filesystem operations are set aside after five seconds without progress. The rea
 continues checking accessible sessions while it has a free I/O slot.
 The chat count prefers the producer's context field. The Copilot agent count
 uses input and output tokens from its recorded main-agent model call.
-
-<!-- context-usage:end -->
 
 ## Commands
 
@@ -106,16 +106,14 @@ uses input and output tokens from its recorded main-agent model call.
 - The extension collects no analytics or telemetry.
 - The log records a failed quota request as its status and a category, or a
   fixed message such as "could not be read as JSON", never response text.
-<!-- context-usage:start -->
-- With `showContextUsage` turned on in the Copilot preview, the extension reads local VS Code chat
-  session logs for the workspace and Copilot agent logs under
-  `~/.copilot/session-state`. These files contain conversations. To match
-  agent sessions to open folders, the extension reads bounded prefixes of
-  some logs from other folders to inspect their headers. Those prefixes can
-  contain conversation content. Between checks it retains validated
+- With `showContextUsage` turned on, the extension reads local VS Code chat
+  session logs and agent logs under `~/.copilot/session-state`,
+  `~/.claude/projects`, and `~/.codex/sessions`. These files contain
+  conversations. To match agent sessions to open folders, the extension reads
+  bounded prefixes of some logs from other folders to inspect their headers.
+  Those prefixes can contain conversation content. Between checks it retains validated
   token counts, times, paths, and file metadata in memory. Conversation
   content is never logged, saved by the extension, or sent over the network.
-<!-- context-usage:end -->
 - The repository's release preparation workflow uses a repository-scoped GitHub App to merge verified version-bump PRs and create release tags. Publishing requires maintainer approval. See [Releasing](RELEASING.md).
 - Report a vulnerability privately; see [SECURITY.md](SECURITY.md).
 

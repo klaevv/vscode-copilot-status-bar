@@ -1,15 +1,14 @@
 import * as os from "node:os";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { contextSources, Source } from "./contextSources";
 import { OversizedChatState } from "./contextParser";
+import { contextSources, Source } from "./contextSources";
 import {
   KnownLog,
   latestUsage,
   localFolderKey,
   logsToStat,
   NOT_A_SESSION,
-  NOT_CLASSIFIED_YET,
   recentLogs,
   sameFolder,
   THIS_WINDOW,
@@ -30,8 +29,6 @@ import {
   Resume,
 } from "./sessionLog";
 import { ContextDisplay, ContextPoll, ContextUsage } from "./types";
-
-declare const CONTEXT_USAGE_COPILOT_ONLY: boolean | undefined;
 
 const SESSIONS_PER_SOURCE = 3;
 const MAX_SOURCE_ENTRIES = 4096;
@@ -122,13 +119,11 @@ export function createContextReader(
   }
 
   const storage = context.storageUri ?? context.globalStorageUri;
-  const copilotOnly = typeof CONTEXT_USAGE_COPILOT_ONLY !== "undefined" && CONTEXT_USAGE_COPILOT_ONLY;
   // The desktop extension host also exposes local profile storage as vscode-userdata.
   const isLocalStorage = storage.scheme === "file" ||
     (storage.scheme === "vscode-userdata" && storage.authority === "" && path.isAbsolute(storage.fsPath));
-  const sessionDirectory = context.storageUri ? "chatSessions"
-    : (typeof CONTEXT_USAGE_COPILOT_ONLY === "undefined" || !CONTEXT_USAGE_COPILOT_ONLY) ? "emptyWindowChatSessions" : undefined;
-  const windowSessionRoot = isLocalStorage && sessionDirectory ? path.join(path.dirname(storage.fsPath), sessionDirectory) : undefined;
+  const sessionDirectory = context.storageUri ? "chatSessions" : "emptyWindowChatSessions";
+  const windowSessionRoot = isLocalStorage ? path.join(path.dirname(storage.fsPath), sessionDirectory) : undefined;
   const sources: SourceState[] = contextSources(os.homedir(), windowSessionRoot)
     .map((source) => ({ source, entries: new Map<string, Entry>() }));
   let tails = new Map<string, Tail>();
@@ -178,7 +173,7 @@ export function createContextReader(
       return [];
     });
     guard();
-    if ((fullScan || copilotOnly) && !root.limited && !listingFailed) {
+    if (fullScan && !root.limited && !listingFailed) {
       const present = new Set(listed);
       for (const file of entries.keys()) {
         if (present.has(file)) continue;
@@ -205,8 +200,7 @@ export function createContextReader(
         delete entry.retryAt;
       } catch (error) {
         if (error instanceof PollSuperseded) throw error;
-        const incomplete = error instanceof SessionIOUnavailable ||
-          (copilotOnly && !isMissingSessionPath(error) && !(error instanceof UnverifiedLog));
+        const incomplete = !isMissingSessionPath(error) && !(error instanceof UnverifiedLog);
         deferLog(entry, source, poll, incomplete);
         changed ||= incomplete;
       }
@@ -229,23 +223,14 @@ export function createContextReader(
           }
         } catch (error) {
           if (error instanceof PollSuperseded) throw error;
-          if (error instanceof UnverifiedLog || error instanceof SessionIOUnavailable) {
-            const incomplete = copilotOnly || error instanceof SessionIOUnavailable;
-            deferLog(entry, source, poll, incomplete);
-            changed ||= incomplete;
-            continue;
-          }
           if (error instanceof ChangedLog || error instanceof OverBudget) {
             invalidate(entry, source);
             changed = true;
             continue;
           }
-          if (copilotOnly) {
-            deferLog(entry, source, poll, true);
-            changed = true;
-            continue;
-          }
-          entry.folder = NOT_CLASSIFIED_YET;
+          deferLog(entry, source, poll, true);
+          changed = true;
+          continue;
         }
         if (!sameFolder(entry.folder, previousFolder)) tails.delete(file);
         entry.classifiedAt = stat;
@@ -296,8 +281,8 @@ export function createContextReader(
         invalidate(entry, source);
         throw error;
       }
-      if (copilotOnly && !(error instanceof OversizedChatState)) throw new UnverifiedLog();
-      return { stat, usage: null };
+      if (error instanceof OversizedChatState) return { stat, usage: null };
+      throw new SessionIOUnavailable();
     }
   }
 
@@ -307,9 +292,7 @@ export function createContextReader(
     };
     try {
       guard();
-      if (!files.available() || (copilotOnly && (!windowSessionRoot || workspacePaths().length === 0))) {
-        return copilotOnly ? { kind: "unsupported" } : { kind: "usage", usage: null };
-      }
+      if (!files.available()) return { kind: "unsupported" };
       const { paths: workspaceFolders, keys: folders, incomplete: workspaceIncomplete } = await localWorkspaceFolders(guard);
       const folderList = JSON.stringify([...folders].sort());
       const poll = polls++;
@@ -350,7 +333,7 @@ export function createContextReader(
             tail = await readUsage(root, entry, state.source, guard);
           } catch (error) {
             if (error instanceof UnverifiedLog || error instanceof SessionIOUnavailable) {
-              const retryIncomplete = copilotOnly || error instanceof SessionIOUnavailable;
+              const retryIncomplete = error instanceof SessionIOUnavailable;
               deferLog(entry, state.source, poll, retryIncomplete);
               incomplete ||= retryIncomplete;
               continue;
@@ -372,10 +355,6 @@ export function createContextReader(
           const { usage, stat } = tail;
           nextTails.set(file, index < SESSIONS_PER_SOURCE ? tail : { stat, usage });
           if (!usage) continue;
-          if (copilotOnly && usage.at === undefined) {
-            incomplete = true;
-            continue;
-          }
           results[sourceIndex].push({ ...usage, source: state.source.name });
         }
       }
@@ -383,9 +362,6 @@ export function createContextReader(
       if (!isActive()) return { kind: "incomplete" };
       const readings = results.flat();
       const usage = latestUsage(readings);
-      if (copilotOnly && usage && readings.some((other) => other.at === usage.at && other.usedTokens !== usage.usedTokens)) {
-        return { kind: "incomplete" };
-      }
       if (limited || incomplete) return usage ? { kind: "incomplete", usage } : { kind: "incomplete" };
       return { kind: "usage", usage };
     } catch {

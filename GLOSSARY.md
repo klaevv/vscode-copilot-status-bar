@@ -55,7 +55,7 @@ _Avoid_: unauthenticated, logged out
 ## Context usage
 
 **Context usage**:
-How many tokens the latest reply had in context, shown beside the quota. Experimental and opt-in.
+How many tokens the latest reply had in context, shown beside the quota. Off by default.
 _Avoid_: context tokens, context window, token usage
 
 **Reply**:

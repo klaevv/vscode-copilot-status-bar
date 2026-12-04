@@ -5,7 +5,7 @@ const esbuild = require("esbuild");
 
 const root = path.join(__dirname, "..");
 
-function options({ release, contextPreview = false, outfile = path.join(root, "dist", "extension.js") }) {
+function options({ release, outfile = path.join(root, "dist", "extension.js") }) {
   return {
     absWorkingDir: root,
     entryPoints: [path.join(root, "src", "extension.ts")],
@@ -15,11 +15,6 @@ function options({ release, contextPreview = false, outfile = path.join(root, "d
     format: "cjs",
     target: "node18",
     external: ["vscode"],
-    // With "sideEffects": false in package.json, esbuild drops whole modules behind the folded check.
-    define: {
-      CONTEXT_USAGE_BUILD: String(!release || contextPreview),
-      CONTEXT_USAGE_COPILOT_ONLY: String(contextPreview),
-    },
     // Syntax only: names and layout stay readable, so the published bundle can be audited.
     minifySyntax: true,
     sourcemap: release ? false : "linked",

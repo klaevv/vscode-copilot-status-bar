@@ -6,8 +6,6 @@ const MAX_CHAT_REQUESTS = 4096;
 const MAX_DATE_MS = 8.64e15;
 
 export class OversizedChatState extends Error {}
-declare const CONTEXT_USAGE_COPILOT_ONLY: boolean | undefined;
-
 function isObject(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -141,7 +139,6 @@ function chatUsage(state: JsonObject | null): ContextUsage | null {
   if (!Array.isArray(requests)) return null;
 
   let latest: ContextUsage | null = null;
-  const requireCompletion = typeof CONTEXT_USAGE_COPILOT_ONLY !== "undefined" && CONTEXT_USAGE_COPILOT_ONLY;
   for (let index = requests.length - 1; index >= 0; index--) {
     const request: unknown = requests[index];
     const modelState = child(request, "modelState");
@@ -156,7 +153,6 @@ function chatUsage(state: JsonObject | null): ContextUsage | null {
     if (!usedTokens) continue;
 
     const recordedCompletion = dateMs(child(modelState, "completedAt"));
-    if (requireCompletion && recordedCompletion === undefined) continue;
     const at = recordedCompletion ?? dateMs(child(request, "timestamp"));
     if (at === undefined && !latest) return { usedTokens };
     if (!latest || (at !== undefined && at > (latest.at ?? -Infinity))) {

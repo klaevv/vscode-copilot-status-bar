@@ -21,9 +21,6 @@ let activeContextPoll: (() => Promise<void>) | undefined;
 let statusBarShown = false;
 const CONTEXT_POLL_MS = 5000;
 
-// Inline build-flag checks let esbuild remove the excluded reader modules.
-declare const CONTEXT_USAGE_BUILD: boolean | undefined;
-
 const REFRESH_INTERVAL = { minSeconds: 60, defaultSeconds: 300 };
 const COUNTDOWN_INTERVAL = { minSeconds: 15, defaultSeconds: 60 };
 
@@ -242,10 +239,7 @@ export function activate(context: vscode.ExtensionContext) {
 
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((e) => {
-      if (
-        (typeof CONTEXT_USAGE_BUILD === "undefined" || CONTEXT_USAGE_BUILD) &&
-        e.affectsConfiguration("copilotStatusBar.showContextUsage")
-      ) {
+      if (e.affectsConfiguration("copilotStatusBar.showContextUsage")) {
         restartContextPolling(context);
       }
       if (e.affectsConfiguration("copilotStatusBar.displayMode")) {
@@ -275,13 +269,11 @@ export function activate(context: vscode.ExtensionContext) {
     }),
   );
 
-  if (typeof CONTEXT_USAGE_BUILD === "undefined" || CONTEXT_USAGE_BUILD) {
-    context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(() => restartContextPolling(context)));
-  }
+  context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(() => restartContextPolling(context)));
 
   restartTimer();
   restartCountdownTimer();
-  if (typeof CONTEXT_USAGE_BUILD === "undefined" || CONTEXT_USAGE_BUILD) restartContextPolling(context);
+  restartContextPolling(context);
   void refresh();
 }
 

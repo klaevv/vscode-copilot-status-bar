@@ -11,9 +11,6 @@ import {
 } from "./contextParser";
 import { ContextSource } from "./types";
 
-// The inline check in contextSources lets esbuild omit the development readers.
-declare const CONTEXT_USAGE_COPILOT_ONLY: boolean | undefined;
-
 const CODEX_DAY_DIRECTORIES_SCANNED = 30;
 const CODEX_DAY_DIRECTORIES_BETWEEN_FULL_SCANS = 2;
 const MAX_AGENT_LINE_BYTES = 8 * 1024 * 1024;
@@ -65,10 +62,7 @@ export function contextSources(home: string, windowSessionRoot: string | undefin
     createParser: createAgentSessionParser,
   };
 
-  if (typeof CONTEXT_USAGE_COPILOT_ONLY === "undefined" || !CONTEXT_USAGE_COPILOT_ONLY) {
-    return [chat, copilot, claudeSource(home), codexSource(home)];
-  }
-  return [chat, copilot];
+  return [chat, copilot, claudeSource(home), codexSource(home)];
 }
 
 function claudeSource(home: string): Source {

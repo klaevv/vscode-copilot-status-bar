@@ -3,8 +3,6 @@ import { formatContextUsage, formatResetDate, formatQuotaUsage, highlightFor, re
 import { ContextDisplay, ContextStatus, DisplayMode, QuotaSnapshot, QuotaViewState } from "./types";
 import type { Thresholds } from "./quotaFormatting";
 
-declare const CONTEXT_USAGE_BUILD: boolean | undefined;
-
 const STATUS_BAR_PRIORITY = 100;
 const HIGHLIGHT_COLORS = {
   red: "statusBarItem.errorBackground",
@@ -65,12 +63,10 @@ export class StatusBar {
 }
 
 function contextSegment(context: ContextDisplay | null): string {
-  if (typeof CONTEXT_USAGE_BUILD !== "undefined" && !CONTEXT_USAGE_BUILD) return "";
   return context ? ` · ${formatContextUsage(context)}${context.stale ? " (stale)" : ""}` : "";
 }
 
 function contextLine(context: ContextDisplay | null, status?: ContextStatus): string {
-  if (typeof CONTEXT_USAGE_BUILD !== "undefined" && !CONTEXT_USAGE_BUILD) return "";
   if (context) {
     const label = context.stale ? "Last known reply context (stale)" : "Latest reply context";
     const source = context.source ? ` · ${context.source}` : "";
@@ -80,7 +76,7 @@ function contextLine(context: ContextDisplay | null, status?: ContextStatus): st
   const statusText: Record<ContextStatus, string> = {
     waiting: "Waiting for a supported reply with context usage.",
     unavailable: "Context usage is temporarily unavailable.",
-    unsupported: "Context usage requires a supported platform and a local workspace.",
+    unsupported: "Context usage requires macOS 11 or later, or Linux.",
   };
   return status ? `\n\n${statusText[status]}` : "";
 }

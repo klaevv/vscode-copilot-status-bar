@@ -1,7 +1,5 @@
 "use strict";
 
-const { withoutContextBlocks } = require("./marketplace.cjs");
-
 const STABLE_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const BUMPS = ["major", "minor", "patch"];
 const FILES = ["package.json", "package-lock.json", "CHANGELOG.md"];
@@ -21,18 +19,14 @@ function changelogFor(source, version) {
   const heading = /^## Unreleased[ \t]*$/gm;
   const unreleased = [...source.matchAll(heading)];
   if (unreleased.length !== 1) {
-    throw new Error("Expected one Unreleased heading outside context usage");
+    throw new Error("Expected one Unreleased heading in the changelog");
   }
-  if (withoutContextBlocks(source).split("\n").includes(`## ${version}`)) {
+  if (source.split(/\r?\n/).includes(`## ${version}`)) {
     throw new Error(`The changelog already contains ${version}`);
   }
   const end = unreleased[0].index + unreleased[0][0].length;
   const newline = source.includes("\r\n") ? "\r\n" : "\n";
-  const updated = source.slice(0, end) + newline + newline + `## ${version}` + source.slice(end);
-  if (!withoutContextBlocks(updated).split("\n").includes(`## ${version}`)) {
-    throw new Error("The new release heading must be visible in the packaged changelog");
-  }
-  return updated;
+  return source.slice(0, end) + newline + newline + `## ${version}` + source.slice(end);
 }
 
 function prepareRelease(files, bump) {

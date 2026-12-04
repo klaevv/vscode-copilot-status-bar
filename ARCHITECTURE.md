@@ -7,7 +7,7 @@ The invariants hold in every change; the priorities decide the rest. Terms are i
 1. **One egress:** only `quotaClient` reaches the network, and the token goes only to GitHub's quota endpoint.
 2. **Nothing persisted.**
 3. **Untrusted input is validated where it enters:** GitHub responses, settings, session logs.
-4. **Session logs yield token counts only.** They are read through `logFiles`, and only while the user has opted in.
+4. **Session logs yield token counts only.** They are read through `logFiles`, and only while the user has opted in through User Settings.
 5. **Logs never hold tokens, response bodies, or session-log content.**
 6. **CI runs with least privilege.**
 7. **Unshipped features stay out of Marketplace builds.**
@@ -20,7 +20,7 @@ Modularity, then maintainability, then security, then speed ([why](docs/adr/0001
 
 - **The pure core computes; the shell wires.** Write logic as a function of a snapshot and a timestamp, or of bytes handed in. The shell only connects it to VS Code, the disk, the network, and timers. The architecture test assigns every module a side.
 - **One concern, one home.** The network is reached only from `quotaClient` and the disk only from `logFiles`. A new source is an entry in `contextSources` plus a parser.
-- **No side effects at module top level**, so a release build can drop unshipped modules.
+- **No side effects at module top level.**
 
 ## Security
 

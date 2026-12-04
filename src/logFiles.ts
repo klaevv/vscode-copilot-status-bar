@@ -95,7 +95,7 @@ async function listDirectory(directory: string, limit: number, guard: () => void
 }
 
 function logStat(stat: BigIntStats): LogStat {
-  if (!stat.isFile()) throw new Error("Not a regular session log");
+  if (!stat.isFile()) throw new UnverifiedLog("Not a regular session log");
   const identity = `${stat.dev}:${stat.ino}`;
   return {
     mtime: Number(stat.mtimeNs) / 1e6,

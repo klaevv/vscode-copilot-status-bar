@@ -7,7 +7,7 @@
       "group": { "kind": "build", "isDefault": true },
       "problemMatcher": "$tsc",
       "label": "npm: build",
-      "detail": "Type-check, then bundle with context usage built in"
+      "detail": "Type-check, then bundle the extension"
     }
   ]
 }
