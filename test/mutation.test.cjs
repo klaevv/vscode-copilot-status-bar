@@ -16,6 +16,16 @@ test("Stryker runs only test files that exercise src, because bundle tests fail 
   assert.equal(exercising.includes("test/marketplace.test.cjs"), false);
 });
 
+test("Stryker lists every test file that loads compiled src, except the bundle test", () => {
+  const loadingCompiledSrc = fs
+    .readdirSync(path.join(root, "test"))
+    .filter((name) => name.endsWith(".test.cjs") && name !== "marketplace.test.cjs" && name !== path.basename(__filename))
+    .filter((name) => fs.readFileSync(path.join(root, "test", name), "utf8").includes('"../out/'))
+    .map((name) => `test/${name}`)
+    .sort();
+  assert.deepEqual([...config.tap.testFiles].sort(), loadingCompiledSrc);
+});
+
 test("Stryker reports against the 80% floor and 90% target and breaks no lower than the measured score", () => {
   assert.equal(config.thresholds.low, 80);
   assert.equal(config.thresholds.high, 90);

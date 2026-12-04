@@ -17,8 +17,8 @@ small on purpose, so read this before starting on anything large.
 ## Set up
 
 Use Node.js 26 or later; [`.nvmrc`](.nvmrc) names the version CI uses. The
-tools themselves need only 22.12, but the project develops and tests on one
-LTS line, so `engines.node` in package.json asks for it. On an older Node,
+project develops and tests on one LTS line, so `engines.node` in package.json
+asks for it. On an older Node,
 `npm ci` stops with an engine error (`EBADENGINE`), because
 [`.npmrc`](.npmrc) turns on `engine-strict`.
 
@@ -27,6 +27,11 @@ npm ci --ignore-scripts  # install scripts stay off, as in CI
 npm run check            # lint, type-check, tests, and coverage floors
 npm run mutation         # mutation score (Stryker, about a minute); CI runs it as its own job
 ```
+
+Stryker's logging server listens on all network interfaces for the length of a
+mutation run and accepts unauthenticated connections. A reachable peer can
+interrupt the run, so run `npm run mutation` on a trusted network
+(TODO(#72)).
 
 The workspace compiler is TypeScript 7, whose native binary comes from an
 optional `@typescript/typescript-<os>-<cpu>` package. It includes no `@types`
