@@ -63,13 +63,12 @@ test("tsconfig targets the ECMAScript edition of the Node.js the bundle targets"
   );
 });
 
-test("the runtime floor uses target and lib inherited through tsconfig extends", (t) => {
+test("the runtime floor reads target and lib inherited through extends from a JSONC base config", (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "copilot-runtime-floor-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const project = path.join(dir, "tsconfig.json");
   fs.writeFileSync(project, '{"extends":"./base.json","files":["index.ts"]}');
   fs.writeFileSync(path.join(dir, "base.json"), `{
-    // The base config can use TypeScript's JSONC syntax.
     "compilerOptions": { "target": "es2022", "lib": ["es2022",], },
   }`);
   fs.writeFileSync(path.join(dir, "index.ts"), "export {};");
