@@ -68,7 +68,7 @@ export type Highlight = "error" | "warning" | "none";
 export const DEFAULT_THRESHOLDS: Thresholds = { warning: 80, error: 90 };
 
 function isPercent(value: unknown): value is number {
-  return Number.isInteger(value) && (value as number) >= 1 && (value as number) <= 100;
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 100;
 }
 
 export function resolveThresholds(warning: unknown, error: unknown): Thresholds {

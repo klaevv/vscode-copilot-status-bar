@@ -1,4 +1,5 @@
 const assert = require("node:assert/strict");
+const manifest = require("../package.json");
 const test = require("node:test");
 const {
   DEFAULT_THRESHOLDS,
@@ -101,4 +102,15 @@ test("highlightFor switches exactly at each threshold", () => {
   assert.equal(highlightFor(79, thresholds), "warning");
   assert.equal(highlightFor(80, thresholds), "error");
   assert.equal(highlightFor(100, thresholds), "error");
+});
+
+test("the settings schema declares the same thresholds the code falls back to", () => {
+  const { properties } = manifest.contributes.configuration;
+  const warning = properties["copilotStatusBar.warningThresholdPercent"];
+  const error = properties["copilotStatusBar.errorThresholdPercent"];
+  assert.equal(warning.default, DEFAULT_THRESHOLDS.warning);
+  assert.equal(error.default, DEFAULT_THRESHOLDS.error);
+  for (const setting of [warning, error]) {
+    assert.deepEqual([setting.type, setting.minimum, setting.maximum], ["integer", 1, 100]);
+  }
 });
