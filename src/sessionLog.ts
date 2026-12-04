@@ -32,12 +32,12 @@ export interface Resume {
   usage: ContextUsage | null;
 }
 
-// A log rewritten in place for another folder without shrinking keeps its old classification: a stale figure, not a security bug (ARCHITECTURE.md, Security).
 export function needsClassifying(folder: LogFolder | undefined, classifiedAt: LogStat | undefined, stat: LogStat): boolean {
   if (!classifiedAt || folder === undefined) return true;
   if (classifiedAt.identity !== stat.identity || stat.size < classifiedAt.size) return true;
-  return folder.kind === "notClassifiedYet" && classifiedAt.version !== stat.version &&
-    classifiedAt.size < LONG_PREFIX_BYTES;
+  if (classifiedAt.size === stat.size && classifiedAt.version !== stat.version) return true;
+  return classifiedAt.version !== stat.version && (folder.kind === "startedIn" ||
+    (folder.kind === "notClassifiedYet" && classifiedAt.size < LONG_PREFIX_BYTES));
 }
 
 export async function classifyPrefix(

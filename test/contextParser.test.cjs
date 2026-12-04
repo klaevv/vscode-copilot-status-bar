@@ -11,6 +11,7 @@ const {
   createChatSessionParser,
   createClaudeSessionParser,
   keepTokenFields,
+  OversizedChatState,
 } = require("../out/contextParser.js");
 const { formatContextUsage, formatTokenCount } = require("../out/quotaFormatting.js");
 
@@ -24,7 +25,7 @@ test("parseChatSessionLog replays updates", () => {
     { kind: 2, k: ["requests"], v: [{ timestamp: 5_000 }] },
     { kind: 1, k: ["requests", 0, "promptTokens"], v: 40_000 },
     { kind: 1, k: ["requests", 0, "promptTokens"], v: 96_000 },
-    { kind: 1, k: ["requests", 0, "result"], v: { metadata: { outputTokens: 4_000 } } },
+    { kind: 1, k: ["requests", 0, "lastCallCompletionTokens"], v: 4_000 },
   );
   assert.deepEqual(parseChatSessionLog(text), { usedTokens: 100_000, at: 5_000 });
 });
@@ -77,6 +78,11 @@ test("parseChatSessionLog skips zeroed token placeholders", () => {
     initial([{ promptTokens: 50, timestamp: 1 }, { promptTokens: 0, contextUsage: { currentTokens: 0 }, timestamp: 2 }]),
   );
   assert.deepEqual(parseChatSessionLog(text), { usedTokens: 50, at: 1 });
+});
+
+test("development replay preserves the latest request when its timestamp is absent", () => {
+  const text = log(initial([{ promptTokens: 50, timestamp: 1 }, { promptTokens: 75 }]));
+  assert.deepEqual(parseChatSessionLog(text), { usedTokens: 75 });
 });
 
 test("a chat parser fed piece by piece matches one fed the whole log", () => {
@@ -141,6 +147,60 @@ test("parseChatSessionLog returns null for unusable input", () => {
 test("parseChatSessionLog ignores prototype paths", () => {
   parseChatSessionLog(log(initial(), { kind: 1, k: ["__proto__", "polluted"], v: true }));
   assert.equal({}.polluted, undefined);
+});
+
+test("the chat reader orders completed replies by completion time and excludes in-progress and canceled requests", () => {
+  const text = log(initial([
+    { promptTokens: 110, lastCallCompletionTokens: 10, completionTokens: 900, modelState: { value: 1, completedAt: 30 } },
+    { promptTokens: 200, modelState: { value: 1, completedAt: 20 } },
+    { promptTokens: 300, modelState: { value: 0 } },
+    { promptTokens: 400, modelState: { value: 2, completedAt: 40 } },
+  ]));
+  assert.deepEqual(parseChatSessionLog(text), { usedTokens: 120, at: 30 });
+});
+
+test("the chat reader drops invalid scalar values before retaining edits or snapshots", () => {
+  const request = { promptTokens: 11, timestamp: 5, contextUsage: { currentTokens: { secret: "prompt" } } };
+  assert.deepEqual(keepTokenFields({ requests: [request] }), {
+    requests: [{ promptTokens: 11, timestamp: 5, contextUsage: {} }],
+  });
+  const parser = createChatSessionParser();
+  parser.feed(log(initial([request])));
+  assert.deepEqual(parser.feed(log({ kind: 1, k: ["requests", 0, "contextUsage", "currentTokens"], v: 10.5 })),
+    { usedTokens: 11, at: 5 });
+});
+
+test("latest-call input is never combined with an unrelated metadata output", () => {
+  const text = log(initial([{
+    promptTokens: 100,
+    completionTokens: 50_000,
+    latestModelCall: { outputTokens: 20 },
+    result: { metadata: { promptTokens: 1000, outputTokens: 5 } },
+  }]));
+  assert.deepEqual(parseChatSessionLog(text), { usedTokens: 100 });
+});
+
+test("replaying an oversized chat array stops before retaining it", () => {
+  const requests = Array.from({ length: 4096 }, () => ({ promptTokens: 7 }));
+  const parser = createChatSessionParser();
+  assert.throws(() => parseChatSessionLog(log(initial([...requests, {}]))), OversizedChatState);
+  parser.feed(log(initial(requests)));
+  assert.throws(() => parser.feed(log({ kind: 2, k: ["requests"], v: [{}] })), OversizedChatState);
+});
+
+test("interleaving irrelevant payloads with token edits does not change incremental replay", () => {
+  const parser = createChatSessionParser();
+  parser.feed(log(initial([{ promptTokens: 1 }])));
+  for (let limit = 2; limit < 128; limit++) {
+    const payload = { data: ["ignored"], length: limit };
+    const pieces = [
+      { kind: 1, k: ["requests", 0, "response"], v: payload },
+      { kind: 1, k: ["requests", 0, "constructor"], v: payload },
+      { kind: 1, k: ["requests", 0, "lastCallCompletionTokens"], v: limit },
+    ];
+    for (const piece of pieces.slice(0, -1)) parser.feed(log(piece));
+    assert.deepEqual(parser.feed(log(pieces.at(-1))), { usedTokens: limit + 1 });
+  }
 });
 
 const modelCall = (usage, extra = {}) => ({ type: "session.usage_record", data: { usage }, ...extra });

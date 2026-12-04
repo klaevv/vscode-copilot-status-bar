@@ -9,7 +9,8 @@ publishing token is stored.
 
 vsce and ovsx run with those credentials, so their locked dependencies are part
 of what is trusted. `vsce publish --packagePath` uploads whatever it is given:
-publish only a `.vsix` that `npm run package` built and checked.
+Publish only the standard `.vsix` that plain `npm run package` built and checked.
+The `--context-preview` artifact is for local validation.
 
 Whoever can push a `v*.*.*` tag chooses the commit, and so the workflow file,
 that runs. Keep creation limited to the maintainer and the configured release

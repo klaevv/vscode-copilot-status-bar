@@ -1,4 +1,5 @@
 const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const Module = require("node:module");
 const os = require("node:os");
@@ -99,13 +100,137 @@ test("context-usage blocks must be balanced", () => {
   ]) assert.throws(() => withoutContextBlocks(readme), message);
 });
 
-async function built(release) {
+async function built(release, contextPreview = false) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bundle-test-"));
   const outfile = path.join(dir, "extension.js");
-  await bundle({ release, outfile });
+  await bundle({ release, contextPreview, outfile });
   const code = fs.readFileSync(outfile, "utf8");
   return { dir, outfile, code };
 }
+
+test("the Copilot preview keeps the application-scoped default-off setting and strips unverified sources", async (t) => {
+  const preview = await built(true, true);
+  t.after(() => fs.rmSync(preview.dir, { recursive: true, force: true }));
+  const published = marketplaceManifest(manifest, true);
+  const setting = published.contributes.configuration.properties["copilotStatusBar.showContextUsage"];
+  assert.equal(setting.default, false);
+  assert.equal(setting.scope, "application");
+  assert.equal(setting.type, "boolean");
+  const previewFiles = {
+    ...goodFiles(),
+    "extension/package.json": JSON.stringify(published),
+    "extension/dist/extension.js": preview.code,
+    "extension/readme.md": withoutContextBlocks(fs.readFileSync(path.join(root, "README.md"), "utf8"), true),
+  };
+  assert.deepEqual(vsixProblems(zip(previewFiles), { version: manifest.version, contextPreview: true }), []);
+  assert.match(previewFiles["extension/readme.md"], /With `showContextUsage` turned on/);
+  assert.match(preview.code, /session-state/);
+  assert.ok(vsixProblems(zip(previewFiles), { version: manifest.version }).some((problem) => problem.includes("contextReader")));
+  setting.default = true;
+  assert.ok(vsixProblems(zip({
+    ...previewFiles, "extension/package.json": JSON.stringify(published),
+  }), { version: manifest.version, contextPreview: true }).includes("context setting must be an application-wide opt-in"));
+});
+
+test("the two package modes produce separate verified default files from a scratch directory", (t) => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "copilot-vsix-"));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const script = path.join(root, "scripts", "package.cjs");
+  execFileSync(process.execPath, [script], { cwd });
+  const standard = path.join(cwd, `${manifest.name}-${manifest.version}.vsix`);
+  const original = fs.readFileSync(standard);
+  execFileSync(process.execPath, [script, "--context-preview"], { cwd });
+  const preview = path.join(cwd, `${manifest.name}-${manifest.version}-context-preview.vsix`);
+  assert.deepEqual(fs.readFileSync(standard), original);
+  assert.deepEqual(vsixProblems(fs.readFileSync(preview), { version: manifest.version, contextPreview: true }), []);
+  assert.throws(() => execFileSync(process.execPath, [script, "--context-preveiw"], { cwd, stdio: "pipe" }),
+    /Usage: npm run package -- \[--context-preview\]/);
+});
+
+test("the compiled preview reads only after opt-in and reports exact counts from both Copilot sources", {
+  skip: !["darwin", "linux"].includes(process.platform),
+}, async (t) => {
+  const preview = await built(true, true);
+  t.after(() => fs.rmSync(preview.dir, { recursive: true, force: true }));
+  const local = fs.realpathSync(preview.dir);
+  const workspace = path.join(local, "workspace");
+  const storage = path.join(local, "storage");
+  const home = path.join(local, "home");
+  const chatRoot = path.join(storage, "chatSessions");
+  const agentRoot = path.join(home, ".copilot", "session-state", "agent");
+  for (const directory of [workspace, chatRoot, agentRoot]) fs.mkdirSync(directory, { recursive: true });
+  const time = Date.parse("2026-01-02T03:04:05.000Z");
+  fs.writeFileSync(path.join(chatRoot, "chat.jsonl"), JSON.stringify({
+    kind: 0, v: { requests: [
+      { contextUsage: { currentTokens: 99_998 }, modelState: { value: 1 } },
+      { contextUsage: { currentTokens: 1234 }, modelState: { value: 1, completedAt: time } },
+      { contextUsage: { currentTokens: 99_999 }, timestamp: time + 2000 },
+    ] },
+  }) + "\n");
+  const agentLog = path.join(agentRoot, "events.jsonl");
+  const uri = (fsPath) => ({ fsPath, scheme: "file" });
+  t.mock.method(os, "homedir", () => home);
+  const files = require("node:fs/promises");
+  const realpath = t.mock.method(files, "realpath");
+  const item = { text: "", tooltip: "", show() {}, dispose() {} };
+  let enabled = false;
+  let onChange;
+  const disposable = { dispose() {} };
+  const vscode = {
+    window: {
+      createOutputChannel: () => ({ dispose() {} }),
+      createStatusBarItem: () => item,
+    },
+    workspace: {
+      getConfiguration: () => ({ get: (name, fallback) => name === "showContextUsage" ? enabled : fallback }),
+      onDidChangeConfiguration: (listener) => (onChange = listener, disposable),
+      onDidChangeWorkspaceFolders: () => disposable,
+      workspaceFolders: [{ uri: uri(workspace) }],
+    },
+    commands: { registerCommand: () => disposable },
+    authentication: { onDidChangeSessions: () => disposable, getSession: async () => undefined },
+    StatusBarAlignment: { Left: 1 },
+  };
+  const load = Module._load;
+  const stub = t.mock.method(Module, "_load", function (request, ...rest) {
+    return request === "vscode" ? vscode : load.call(this, request, ...rest);
+  });
+  const { activate, deactivate } = require(preview.outfile);
+  stub.mock.restore();
+  t.after(deactivate);
+  const toggle = (value) => {
+    enabled = value;
+    onChange({ affectsConfiguration: (key) => key === "copilotStatusBar.showContextUsage" });
+  };
+  const waitFor = async (label) => {
+    for (let attempt = 0; attempt < 100 && !item.tooltip.includes(label); attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.ok(item.tooltip.includes(label), item.tooltip);
+  };
+  activate({ subscriptions: [], storageUri: uri(path.join(storage, "extension")) });
+  await waitFor("Sign in to GitHub");
+  assert.equal(realpath.mock.callCount(), 0);
+  toggle(true);
+  await waitFor(`${(1234).toLocaleString()} tokens · VS Code chat`);
+  toggle(false);
+  assert.doesNotMatch(item.text, /ctx/);
+  const writeAgentLog = (at) => {
+    fs.writeFileSync(agentLog, [
+      { type: "session.start", data: { context: { cwd: workspace } } },
+      { type: "session.usage_record", timestamp: new Date(at).toISOString(),
+        data: { usage: { inputTokens: 5000, outputTokens: 12, maxPromptTokens: 128000 } } },
+    ].map((entry) => JSON.stringify(entry)).join("\n") + "\n");
+  };
+  writeAgentLog(time + 1000);
+  toggle(true);
+  await waitFor(`${(5012).toLocaleString()} tokens · Copilot agent`);
+  toggle(false);
+  writeAgentLog(time);
+  toggle(true);
+  await waitFor("Context usage is temporarily unavailable");
+  assert.doesNotMatch(item.text, /ctx/);
+});
 
 test("the release bundle has no context-usage code, and the development bundle has it", async (t) => {
   const release = await built(true);

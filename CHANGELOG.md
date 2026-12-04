@@ -29,11 +29,10 @@
   use the same words for the quota throughout.
 
 <!-- context-usage:start -->
-- Experimental, off by default, and left out of the Marketplace package until
-  it is ready: show how many tokens the latest Copilot, Claude, or Codex chat
-  reply had in context. Available in a development build with
-  `copilotStatusBar.showContextUsage` turned on. It reads local session logs,
-  which contain your conversations; see the README.
+- Experimental, off-by-default context usage for Copilot. Shows the latest
+  reply count for the workspace, with the source, time, and stale status.
+  Turn on `copilotStatusBar.showContextUsage` in a build that includes the
+  feature. It reads local session logs, which contain your conversations.
 <!-- context-usage:end -->
 
 ## 1.1.0

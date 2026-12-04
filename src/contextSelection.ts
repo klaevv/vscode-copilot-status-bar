@@ -24,7 +24,7 @@ export interface KnownLog {
 }
 
 export function localFolderKey(folder: string, platform = process.platform): string | undefined {
-  if (folder.includes("\0")) return undefined;
+  if (folder.length > 4096 || Buffer.byteLength(folder) > 4096 || folder.includes("\0")) return undefined;
   if (platform === "win32") {
     if (!/^[a-z]:[\\/]/i.test(folder) || folder.split(/[\\/]/).includes("..")) return undefined;
     return folder[0].toLowerCase() + path.win32.resolve(folder).slice(1);
@@ -52,11 +52,14 @@ export function logsToStat(
   if (fullScan) return new Set(logs.map((log) => log.file));
   const files = new Set<string>();
   const mine: KnownLog[] = [];
+  const ambiguous: KnownLog[] = [];
   for (const log of logs) {
-    if (log.folder === undefined || log.folder.kind === "notClassifiedYet" || log.mtime === undefined) files.add(log.file);
+    if (log.folder === undefined || log.mtime === undefined) files.add(log.file);
     else if (belongs(log, folders)) mine.push(log);
+    else if (log.folder.kind === "notClassifiedYet") ambiguous.push(log);
   }
   for (const log of newestFirst(mine).slice(0, hot)) files.add(log.file);
+  for (const log of newestFirst(ambiguous).slice(0, hot)) files.add(log.file);
   return files;
 }
 
@@ -65,15 +68,10 @@ export function recentLogs(logs: KnownLog[], folders: ReadonlySet<string>): stri
     .map((log) => log.file);
 }
 
-export function latestUsage(results: { usage: ContextUsage | null; mtime: number }[]): ContextUsage | null {
-  let latest: ContextUsage | null = null;
-  let latestAt = -Infinity;
-  for (const { usage, mtime } of results) {
-    const at = usage?.at ?? mtime;
-    if (usage && at > latestAt) {
-      latest = usage;
-      latestAt = at;
-    }
+export function latestUsage<T extends ContextUsage>(results: readonly T[]): T | null {
+  let latest: T | null = null;
+  for (const usage of results) {
+    if (!latest || (usage.at ?? -Infinity) > (latest.at ?? -Infinity)) latest = usage;
   }
   return latest;
 }

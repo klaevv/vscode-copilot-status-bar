@@ -32,6 +32,7 @@ function loadExtension(t, {
   const disposeStatusBar = t.mock.fn();
   const subscriptions = [];
   let onConfigurationChange;
+  let onWorkspaceChange;
   let onSessionChange;
   const vscode = {
     window: { createOutputChannel, showQuickPick, showInputBox, showInformationMessage },
@@ -43,6 +44,10 @@ function loadExtension(t, {
       },
       onDidChangeConfiguration: (listener) => {
         onConfigurationChange = listener;
+        return {};
+      },
+      onDidChangeWorkspaceFolders: (listener) => {
+        onWorkspaceChange = listener;
         return {};
       },
     },
@@ -96,6 +101,7 @@ function loadExtension(t, {
     subscriptions,
     activate: () => activate({ subscriptions }),
     deactivate,
+    changeWorkspace: () => onWorkspaceChange(),
     changeSession: (id) => onSessionChange({ provider: { id } }),
     setShowContextUsage: (value) => {
       settings.showContextUsage = value;
@@ -459,6 +465,7 @@ test("countdown ticks use the display mode without fetching, and interval change
   const readQuota = t.mock.fn(async () => ({ kind: "ok", snapshot: {} }));
   const readContext = t.mock.fn(async () => ({ kind: "usage", usage: { usedTokens: 400 } }));
   const { activate, deactivate, disposeStatusBar, setSetting, updates } = loadExtension(t, {
+    showContextUsage: false,
     extraSettings: { refreshIntervalSeconds: 100, countdownUpdateIntervalSeconds: 40, displayMode: "Remaining" },
     readQuota,
     readContext,
@@ -507,6 +514,25 @@ test("countdown ticks use the display mode without fetching, and interval change
   assert.equal(updates.length, updatesAfterSettings + 3);
   assert.equal(readContext.mock.callCount(), contextReads);
   assert.equal(disposeStatusBar.mock.callCount(), 1);
+});
+
+test("changing workspace clears the figure and waits for the superseded read before starting another", async (t) => {
+  const pending = Promise.withResolvers();
+  const readContext = t.mock.fn(async () => ({ kind: "usage", usage: { usedTokens: 300 } }));
+  readContext.mock.mockImplementationOnce(async () => ({ kind: "usage", usage: { usedTokens: 100 } }));
+  const { activate, changeWorkspace, pollTick, updates } = loadExtension(t, { readContext });
+  activate();
+  await setImmediate();
+  readContext.mock.mockImplementationOnce(() => pending.promise);
+  pollTick();
+  changeWorkspace();
+  assert.equal(updates.at(-1).usage, null);
+  assert.equal(readContext.mock.callCount(), 2);
+  assert.equal(readContext.mock.calls[1].arguments[0](), false);
+  pending.resolve({ kind: "usage", usage: { usedTokens: 200 } });
+  await setImmediate();
+  assert.equal(updates.at(-1).usage.usedTokens, 300);
+  assert.ok(updates.every(({ usage }) => usage?.usedTokens !== 200));
 });
 
 test("the quota picker opens the labeled refresh presets, marks the active interval, and saves the selection", async (t) => {
@@ -558,7 +584,7 @@ test("a custom interval is validated and persisted only after input is accepted"
   assert.deepEqual(updateSetting.mock.calls.map(({ arguments: args }) => args), [["refreshIntervalSeconds", 180, 1]]);
 });
 
-test("context polling skips overlaps and only renders complete results with changed token counts", async (t) => {
+test("context polling marks delayed or incomplete results stale and updates reply identity even at the same count", async (t) => {
   const pending = Promise.withResolvers();
   const readContext = t.mock.fn(async () => ({ kind: "usage", usage: { usedTokens: 200 } }));
   readContext.mock.mockImplementationOnce(() => pending.promise);
@@ -578,5 +604,41 @@ test("context polling skips overlaps and only renders complete results with chan
   readContext.mock.mockImplementationOnce(async () => ({ kind: "incomplete" }));
   pollTick();
   await setImmediate();
-  assert.equal(updates.length, 1);
+  assert.equal(updates.at(-1).usage.stale, true);
+
+  readContext.mock.mockImplementationOnce(async () => ({
+    kind: "usage", usage: { usedTokens: 200, at: 123, source: "Copilot agent" },
+  }));
+  pollTick();
+  await setImmediate();
+  assert.deepEqual(updates.at(-1).usage, { usedTokens: 200, at: 123, source: "Copilot agent" });
+
+  const delayed = Promise.withResolvers();
+  readContext.mock.mockImplementationOnce(() => delayed.promise);
+  pollTick();
+  pollTick();
+  assert.equal(updates.at(-1).usage.stale, true);
+  delayed.resolve({ kind: "usage", usage: { usedTokens: 250 } });
+  await setImmediate();
+  assert.equal(updates.at(-1).usage.usedTokens, 250);
+});
+
+test("newer partial context updates the stale figure without moving backwards", async (t) => {
+  const partial = (usedTokens, at) => ({ kind: "incomplete", usage: { usedTokens, at, source: "VS Code chat" } });
+  const readContext = t.mock.fn(async () => partial(100, 1000));
+  const { activate, pollTick, updates } = loadExtension(t, { readContext });
+  activate();
+  await setImmediate();
+  assert.deepEqual(updates.at(-1).usage, { ...partial(100, 1000).usage, stale: true });
+
+  readContext.mock.mockImplementationOnce(async () => partial(200, 2000));
+  pollTick();
+  await setImmediate();
+  assert.deepEqual(updates.at(-1).usage, { ...partial(200, 2000).usage, stale: true });
+
+  const rendered = updates.length;
+  readContext.mock.mockImplementationOnce(async () => partial(100, 1000));
+  pollTick();
+  await setImmediate();
+  assert.equal(updates.length, rendered);
 });

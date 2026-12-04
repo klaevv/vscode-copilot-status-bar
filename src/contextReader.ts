@@ -2,6 +2,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { contextSources, Source } from "./contextSources";
+import { OversizedChatState } from "./contextParser";
 import {
   KnownLog,
   latestUsage,
@@ -13,7 +14,10 @@ import {
   sameFolder,
   THIS_WINDOW,
 } from "./contextSelection";
-import { LogFiles, nodeFiles, openSessionRoot, SessionRoot, UnverifiedLog } from "./logFiles";
+import {
+  DiscoveryLimit, isMissingSessionPath, LogFiles, nodeFiles, openSessionRoot, SESSION_STAT_CONCURRENCY,
+  sessionIO, SessionIOUnavailable, SessionRoot, UnverifiedLog,
+} from "./logFiles";
 import {
   ChangedLog,
   classifyPrefix,
@@ -25,13 +29,17 @@ import {
   readRewriteCheck,
   Resume,
 } from "./sessionLog";
-import { ContextPoll, ContextUsage } from "./types";
+import { ContextDisplay, ContextPoll, ContextUsage } from "./types";
+
+declare const CONTEXT_USAGE_COPILOT_ONLY: boolean | undefined;
 
 const SESSIONS_PER_SOURCE = 3;
-const RECENT_LOGS_BETWEEN_FULL_SCANS = 2 * SESSIONS_PER_SOURCE;
+const MAX_SOURCE_ENTRIES = 4096;
+const MAX_WORKSPACE_FOLDERS = 128;
+const HOT_LOGS_PER_SOURCE = 24;
+const STAT_LIMIT_BETWEEN_FULL_SCANS = 128;
 const POLLS_PER_FULL_SCAN = 12;
 const MAX_RETRY_BACKOFF_POLLS = POLLS_PER_FULL_SCAN;
-const STAT_CONCURRENCY = 8;
 // Above the longest line any source accepts (a 32 MiB chat line), so every line fits in one poll.
 const READ_BUDGET_BYTES_PER_POLL = 64 * 1024 * 1024;
 
@@ -42,6 +50,7 @@ interface Entry extends KnownLog {
   failures?: number;
   retryAt?: number;
   classifiedAt?: LogStat;
+  retryIncomplete?: boolean;
 }
 
 interface Tail {
@@ -62,29 +71,45 @@ function workspacePaths(): string[] {
     .map((folder) => folder.uri.fsPath);
 }
 
-async function forEachLimited<T>(items: T[], limit: number, action: (item: T) => Promise<void>): Promise<void> {
+async function forEachLimited<T>(
+  items: T[],
+  limit: number,
+  canStart: () => boolean,
+  action: (item: T) => Promise<void>,
+): Promise<boolean> {
   let next = 0;
   const worker = async () => {
-    while (next < items.length) await action(items[next++]);
+    while (next < items.length && canStart()) await action(items[next++]);
   };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  const results = await Promise.allSettled(Array.from({ length: Math.min(limit, items.length) }, worker));
+  for (const result of results) {
+    if (result.status === "rejected") throw result.reason;
+  }
+  return next === items.length;
 }
 
 export function createContextReader(
   context: vscode.ExtensionContext,
   files: LogFiles = nodeFiles,
   readBudgetBytes = READ_BUDGET_BYTES_PER_POLL,
+  io = sessionIO(),
 ) {
-  async function localWorkspaceFolders(guard: () => void): Promise<{ paths: Set<string>; keys: Set<string> }> {
+  async function localWorkspaceFolders(guard: () => void) {
     const paths = new Set<string>();
     const keys = new Set<string>();
-    for (const folder of workspacePaths()) {
+    let incomplete = false;
+    const workspace = workspacePaths();
+    if (workspace.length > MAX_WORKSPACE_FOLDERS) throw new DiscoveryLimit();
+    for (const folder of workspace) {
       const key = localFolderKey(folder);
       if (key === undefined) continue;
       guard();
       paths.add(folder);
       keys.add(key);
-      const canonical = await files.realpath(folder).catch(() => undefined);
+      const canonical = await io(folder, guard, () => files.realpath(folder)).catch((error: unknown) => {
+        incomplete ||= error instanceof SessionIOUnavailable;
+        return undefined;
+      });
       if (canonical) {
         const canonicalKey = localFolderKey(canonical);
         if (canonicalKey !== undefined) {
@@ -93,16 +118,17 @@ export function createContextReader(
         }
       }
     }
-    return { paths, keys };
+    return { paths, keys, incomplete };
   }
 
   const storage = context.storageUri ?? context.globalStorageUri;
+  const copilotOnly = typeof CONTEXT_USAGE_COPILOT_ONLY !== "undefined" && CONTEXT_USAGE_COPILOT_ONLY;
   // The desktop extension host also exposes local profile storage as vscode-userdata.
   const isLocalStorage = storage.scheme === "file" ||
     (storage.scheme === "vscode-userdata" && storage.authority === "" && path.isAbsolute(storage.fsPath));
-  const windowSessionRoot = isLocalStorage
-    ? path.join(path.dirname(storage.fsPath), context.storageUri ? "chatSessions" : "emptyWindowChatSessions")
-    : undefined;
+  const sessionDirectory = context.storageUri ? "chatSessions"
+    : (typeof CONTEXT_USAGE_COPILOT_ONLY === "undefined" || !CONTEXT_USAGE_COPILOT_ONLY) ? "emptyWindowChatSessions" : undefined;
+  const windowSessionRoot = isLocalStorage && sessionDirectory ? path.join(path.dirname(storage.fsPath), sessionDirectory) : undefined;
   const sources: SourceState[] = contextSources(os.homedir(), windowSessionRoot)
     .map((source) => ({ source, entries: new Map<string, Entry>() }));
   let tails = new Map<string, Tail>();
@@ -127,11 +153,12 @@ export function createContextReader(
     if (source.classify) delete entry.folder;
   }
 
-  function deferLog(entry: Entry, source: Source, poll: number): void {
+  function deferLog(entry: Entry, source: Source, poll: number, incomplete: boolean): void {
     invalidate(entry, source);
     const failures = (entry.failures ?? 0) + 1;
     entry.failures = failures;
     entry.retryAt = poll + Math.min(2 ** (failures - 1), MAX_RETRY_BACKOFF_POLLS);
+    entry.retryIncomplete = incomplete;
   }
 
   // Brings a source's known file sizes, times, and folders up to date. Reports
@@ -145,8 +172,13 @@ export function createContextReader(
     poll: number,
     guard: () => void,
   ): Promise<{ candidates: string[]; changed: boolean }> {
-    const listed = await source.list(root.path, root.list, fullScan, workspaceFolders);
-    if (fullScan) {
+    let listingFailed = false;
+    const listed = await source.list(root.path, root.list, fullScan, workspaceFolders).catch(() => {
+      listingFailed = true;
+      return [];
+    });
+    guard();
+    if ((fullScan || copilotOnly) && !root.limited && !listingFailed) {
       const present = new Set(listed);
       for (const file of entries.keys()) {
         if (present.has(file)) continue;
@@ -155,24 +187,32 @@ export function createContextReader(
       }
     }
     for (const file of listed) {
+      if (entries.size >= MAX_SOURCE_ENTRIES && !entries.has(file)) continue;
       if (!entries.has(file)) entries.set(file, { file, folder: source.classify ? undefined : THIS_WINDOW });
     }
 
     const due = [...entries.values()].filter((entry) => (entry.retryAt ?? 0) <= poll);
-    const toStat = [...logsToStat(due, folders, fullScan, RECENT_LOGS_BETWEEN_FULL_SCANS)];
-    await forEachLimited(toStat, STAT_CONCURRENCY, async (file) => {
+    const firstLook = new Set(due.filter((entry) => !entry.stat && entry.failures === undefined).map((entry) => entry.file));
+    const plannedStats = [...new Set([...firstLook, ...logsToStat(due, folders, fullScan, HOT_LOGS_PER_SOURCE)])];
+    const toStat = fullScan ? plannedStats : plannedStats.slice(0, STAT_LIMIT_BETWEEN_FULL_SCANS);
+    let changed = listingFailed || plannedStats.length > toStat.length;
+    const allScheduled = await forEachLimited(toStat, SESSION_STAT_CONCURRENCY, () => io.availableSlots() > 0, async (file) => {
       guard();
       const entry = entries.get(file) as Entry;
       try {
         entry.stat = await root.stat(file);
         entry.mtime = entry.stat.mtime;
         delete entry.retryAt;
-      } catch {
-        deferLog(entry, source, poll);
+      } catch (error) {
+        if (error instanceof PollSuperseded) throw error;
+        const incomplete = error instanceof SessionIOUnavailable ||
+          (copilotOnly && !isMissingSessionPath(error) && !(error instanceof UnverifiedLog));
+        deferLog(entry, source, poll, incomplete);
+        changed ||= incomplete;
       }
     });
+    changed ||= !allScheduled;
 
-    let changed = false;
     const classifier = source.classify;
     if (classifier) {
       for (const file of toStat) {
@@ -184,16 +224,24 @@ export function createContextReader(
           if (stat.size > source.maxBytes) {
             entry.folder = NOT_A_SESSION;
           } else {
+            if (budget <= 0) throw new OverBudget();
             entry.folder = await root.readVersion(file, stat, (read) => classifyPrefix(metered(read), stat.size, classifier));
           }
         } catch (error) {
           if (error instanceof PollSuperseded) throw error;
-          if (error instanceof UnverifiedLog) {
-            deferLog(entry, source, poll);
+          if (error instanceof UnverifiedLog || error instanceof SessionIOUnavailable) {
+            const incomplete = copilotOnly || error instanceof SessionIOUnavailable;
+            deferLog(entry, source, poll, incomplete);
+            changed ||= incomplete;
             continue;
           }
           if (error instanceof ChangedLog || error instanceof OverBudget) {
             invalidate(entry, source);
+            changed = true;
+            continue;
+          }
+          if (copilotOnly) {
+            deferLog(entry, source, poll, true);
             changed = true;
             continue;
           }
@@ -203,6 +251,7 @@ export function createContextReader(
         entry.classifiedAt = stat;
       }
     }
+    changed ||= [...entries.values()].some((entry) => entry.retryAt !== undefined && entry.retryIncomplete);
     return { candidates: recentLogs([...entries.values()], folders), changed };
   }
 
@@ -217,6 +266,9 @@ export function createContextReader(
     const previous = tails.get(file);
     if (previous?.stat.version === stat.version && !previous.stoppedAtBudget) return previous;
     if (stat.size > source.maxBytes) return { stat, usage: null };
+    if (budget <= 0) {
+      return previous?.stoppedAtBudget ? previous : { stat, usage: null, stoppedAtBudget: true };
+    }
 
     let resume: Resume = { parser: source.createParser(), offset: 0, usage: null };
     try {
@@ -239,11 +291,12 @@ export function createContextReader(
         if (resume.offset > 0) return { stat, usage: resume.usage, resume, stoppedAtBudget: true };
         return previous ? { ...previous, stoppedAtBudget: true } : { stat, usage: null, resume, stoppedAtBudget: true };
       }
-      if (error instanceof PollSuperseded || error instanceof UnverifiedLog) throw error;
+      if (error instanceof PollSuperseded || error instanceof UnverifiedLog || error instanceof SessionIOUnavailable) throw error;
       if (error instanceof ChangedLog) {
         invalidate(entry, source);
         throw error;
       }
+      if (copilotOnly && !(error instanceof OversizedChatState)) throw new UnverifiedLog();
       return { stat, usage: null };
     }
   }
@@ -254,25 +307,41 @@ export function createContextReader(
     };
     try {
       guard();
-      if (!files.available()) return { kind: "usage", usage: null };
-      const { paths: workspaceFolders, keys: folders } = await localWorkspaceFolders(guard);
-      const folderList = [...folders].sort().join("\n");
+      if (!files.available() || (copilotOnly && (!windowSessionRoot || workspacePaths().length === 0))) {
+        return copilotOnly ? { kind: "unsupported" } : { kind: "usage", usage: null };
+      }
+      const { paths: workspaceFolders, keys: folders, incomplete: workspaceIncomplete } = await localWorkspaceFolders(guard);
+      const folderList = JSON.stringify([...folders].sort());
       const poll = polls++;
       budget = readBudgetBytes;
       const fullScan = poll % POLLS_PER_FULL_SCAN === 0 || folderList !== lastFolders;
       lastFolders = folderList;
 
-      const results: { usage: ContextUsage | null; mtime: number }[] = [];
+      const results: ContextDisplay[][] = sources.map(() => []);
       const nextTails = new Map<string, Tail>();
-      let incomplete = false;
-      for (const state of sources) {
+      let incomplete = workspaceIncomplete;
+      let limited = false;
+      for (let index = 0; index < sources.length; index++) {
+        const sourceIndex = (index + poll) % sources.length;
+        const state = sources[sourceIndex];
         guard();
         if (!state.source.root || (state.source.classify && folders.size === 0)) continue;
-        const root = await openSessionRoot(files, state.source.root, guard);
-        if (!root) continue;
-        const { candidates, changed } = await updateKnownLogs(state, root, folders, workspaceFolders, fullScan, poll, guard);
-        if (changed) incomplete = true;
-        let withUsage = 0;
+        let root: SessionRoot;
+        let candidates: string[];
+        try {
+          const opened = await openSessionRoot(files, state.source.root, guard, MAX_SOURCE_ENTRIES, io);
+          if (!opened) continue;
+          root = opened;
+          const discovery = await updateKnownLogs(state, root, folders, workspaceFolders, fullScan, poll, guard);
+          candidates = discovery.candidates;
+          incomplete ||= discovery.changed;
+          limited ||= root.limited;
+        } catch (error) {
+          if (error instanceof PollSuperseded) throw error;
+          incomplete = true;
+          continue;
+        }
+        let keptPausedParser = false;
         for (const [index, file] of candidates.entries()) {
           const entry = state.entries.get(file);
           if (!entry) continue;
@@ -280,8 +349,10 @@ export function createContextReader(
           try {
             tail = await readUsage(root, entry, state.source, guard);
           } catch (error) {
-            if (error instanceof UnverifiedLog) {
-              deferLog(entry, state.source, poll);
+            if (error instanceof UnverifiedLog || error instanceof SessionIOUnavailable) {
+              const retryIncomplete = copilotOnly || error instanceof SessionIOUnavailable;
+              deferLog(entry, state.source, poll, retryIncomplete);
+              incomplete ||= retryIncomplete;
               continue;
             }
             if (!(error instanceof ChangedLog)) throw error;
@@ -292,18 +363,31 @@ export function createContextReader(
           delete entry.failures;
           if (tail.stoppedAtBudget) {
             incomplete = true;
-            nextTails.set(file, tail);
+            if (tail.resume?.offset && !keptPausedParser) {
+              nextTails.set(file, tail);
+              keptPausedParser = true;
+            }
             continue;
           }
           const { usage, stat } = tail;
           nextTails.set(file, index < SESSIONS_PER_SOURCE ? tail : { stat, usage });
           if (!usage) continue;
-          results.push({ usage, mtime: stat.mtime });
-          if (++withUsage === SESSIONS_PER_SOURCE) break;
+          if (copilotOnly && usage.at === undefined) {
+            incomplete = true;
+            continue;
+          }
+          results[sourceIndex].push({ ...usage, source: state.source.name });
         }
       }
       tails = nextTails;
-      return isActive() && !incomplete ? { kind: "usage", usage: latestUsage(results) } : { kind: "incomplete" };
+      if (!isActive()) return { kind: "incomplete" };
+      const readings = results.flat();
+      const usage = latestUsage(readings);
+      if (copilotOnly && usage && readings.some((other) => other.at === usage.at && other.usedTokens !== usage.usedTokens)) {
+        return { kind: "incomplete" };
+      }
+      if (limited || incomplete) return usage ? { kind: "incomplete", usage } : { kind: "incomplete" };
+      return { kind: "usage", usage };
     } catch {
       return { kind: "incomplete" };
     }
