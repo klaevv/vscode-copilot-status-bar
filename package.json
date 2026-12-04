@@ -126,10 +126,13 @@
     "precoverage": "npm run compile",
     "coverage": "node --test --experimental-test-coverage --test-coverage-include=\"out/**\" --test-coverage-include=\".claude/**\" --test-coverage-include=\"scripts/marketplace.cjs\" --test-coverage-lines=89 --test-coverage-branches=86 --test-coverage-functions=81",
     "check": "npm run lint && npm run coverage",
+    "mutation": "stryker run",
     "vscode:prepublish": "node -e \"console.error('Build the package with npm run package, which strips context usage.'); process.exit(1)\"",
     "package": "node scripts/package.cjs"
   },
   "devDependencies": {
+    "@stryker-mutator/core": "10.1.1",
+    "@stryker-mutator/tap-runner": "10.1.1",
     "@types/node": "^18.19.130",
     "@types/vscode": "~1.85.0",
     "@vscode/vsce": "^4.1.1",

@@ -25,6 +25,7 @@ LTS line, so `engines.node` in package.json asks for it. On an older Node,
 ```sh
 npm ci --ignore-scripts  # install scripts stay off, as in CI
 npm run check            # lint, type-check, tests, and coverage floors
+npm run mutation         # mutation score (Stryker, about a minute); CI runs it as its own job
 ```
 
 The workspace compiler is TypeScript 7, whose native binary comes from an

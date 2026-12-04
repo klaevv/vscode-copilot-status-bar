@@ -1,0 +1,24 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "mutate": ["src/**/*.ts"],
+  "tsconfigFile": "skip-stryker-tsconfig-rewrite.json",
+  "buildCommand": "npm run compile",
+  "testRunner": "tap",
+  "tap": { "testFiles": [
+      "test/contextParser.test.cjs",
+      "test/contextReader.test.cjs",
+      "test/contextSelection.test.cjs",
+      "test/extension.test.cjs",
+      "test/quotaClient.test.cjs",
+      "test/quotaFormatting.test.cjs",
+      "test/quotaParser.test.cjs",
+      "test/quotaRefresh.test.cjs",
+      "test/sessionLog.test.cjs",
+      "test/statusBar.test.cjs"
+    ] },
+  "coverageAnalysis": "perTest",
+  "thresholds": { "high": 90, "low": 80, "break": 68 },
+  "reporters": ["clear-text", "progress"],
+  "tempDirName": ".stryker-tmp",
+  "cleanTempDir": true
+}
