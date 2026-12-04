@@ -1,7 +1,7 @@
 # Releasing
 
 Releases are built and published by [`.github/workflows/release.yml`](.github/workflows/release.yml)
-when the maintainer pushes a version tag. The package is built and checked
+when the maintainer or the configured release app pushes a version tag. The package is built and checked
 without credentials, attested, and published only after the maintainer
 approves the run in the protected `release` environment. Both stores take a
 short-lived OIDC credential from that workflow, so after the first release no
@@ -12,7 +12,8 @@ of what is trusted. `vsce publish --packagePath` uploads whatever it is given:
 publish only a `.vsix` that `npm run package` built and checked.
 
 Whoever can push a `v*.*.*` tag chooses the commit, and so the workflow file,
-that runs. The tag ruleset below is what stops anyone else; the build job's
+that runs. Keep creation limited to the maintainer and the configured release
+app. The build job's
 check that the tag is on `main` only catches mistakes.
 
 ## One-time setup
@@ -44,10 +45,60 @@ The maintainer does these once, in this order.
    the `OVSX_PAT` secret and the token: the workflow uses trusted publishing
    when the secret is absent.
 
-## Each release
+## One-time release automation setup
 
-1. In a pull request, set `version` in `package.json`, and move the
-   **Unreleased** entries in `CHANGELOG.md` under a `## <version>` heading,
+The maintainer configures this after the preparation workflow is on `main`.
+
+1. Create a private GitHub App and install it on this repository only. Grant
+   **Contents** and **Pull requests** read and write access. Disable webhooks.
+   The preparation job uses pull-request write access to open the PR. The
+   finalization token uses pull-request read access to inspect it and contents
+   write access to submit and poll the [asynchronous merge].
+2. Create the `release-preparation` environment with selected deployment
+   branches and a single Branch rule for `main`. Leave required reviewers
+   empty for this environment. Add `RELEASE_APP_CLIENT_ID` as an environment
+   variable and the App's generated key as `RELEASE_APP_PRIVATE_KEY`.
+3. Put the approval requirement for `main` in its own ruleset and give the App
+   **For pull requests only** bypass on that ruleset. Keep the existing
+   PR requirement, linear history, and other branch protections in a ruleset
+   the App cannot bypass. The App credential can bypass the approval rule
+   for a PR. The workflow restricts its use to its own verified release PR.
+4. Put **Restrict creations** for `v*` in a separate active tag ruleset and
+   give the App and repository admins bypass there. Keep **Restrict updates**
+   and **Restrict deletions** for `v*` in their own ruleset with the existing
+   maintainer bypass only. Keep the protected `release` environment as above.
+
+## Release from chat
+
+Ask for `release next patch`, `release next minor`, or `release next major`.
+The preparation workflow opens the version-bump PR and checks the exact
+commit pushed to `release/automation/**`. Those branches also receive normal
+PR CI. Preparation uses the push run as its merge gate because that run
+identifies the exact commit on the selected `main` base. It then merges the
+PR and tags the verified squash commit. When the release run requests review,
+check the tag and commit, then select **Review deployments** and
+**Approve and deploy**. The release workflow publishes to both registries
+and creates the GitHub release.
+
+GitHub queues preparation requests with [`queue: max`][actions-concurrency]
+so only one runs at a time. For an interrupted preparation, re-run the failed
+jobs on the same run so they retain the original bump and base. If `main`
+advanced before merging, close the stale release PR and start a fresh
+request. If you closed the release PR while `main` was still at that base,
+reopen the PR and rerun preparation. If another PR landed during the merge
+and the release tree check stopped tagging, the maintainer
+must inspect the resulting commit and use the manual release procedure.
+If preparation reports a pending or failed publish, finish that release
+before starting the next version.
+
+[asynchronous merge]: https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request-asynchronously
+[actions-concurrency]: https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency#example-queueing-multiple-pending-runs
+
+## Manual release
+
+1. In a pull request, run `npm version <version> --no-git-tag-version --ignore-scripts`
+   to update the manifest and lockfile. Move the **Unreleased** entries in
+   `CHANGELOG.md` under a `## <version>` heading,
    leaving an empty **Unreleased** above it. Keep each
    `<!-- context-usage:start -->` and `<!-- context-usage:end -->` pair with
    the lines it wraps. Run `npm run check` and `npm run package`, then merge.

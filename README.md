@@ -141,6 +141,7 @@ Copilot, Claude, and Codex can change without notice. See
   name another folder shares. Between checks it keeps token counts, times, session log paths and
   folder paths in memory, never conversation text.
 <!-- context-usage:end -->
+- The repository's release preparation workflow uses a repository-scoped GitHub App to merge verified version-bump PRs and create release tags. Publishing requires maintainer approval. See [Releasing](RELEASING.md).
 - Report a vulnerability privately; see [SECURITY.md](SECURITY.md).
 
 ## Troubleshooting

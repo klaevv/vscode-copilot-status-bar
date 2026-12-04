@@ -128,6 +128,7 @@ test("merging a pull request is denied", () => {
     "gh -R o/r pr merge 1",
     "gh --repo o/r pr merge 1",
     "gh api -X PUT repos/o/r/pulls/1/merge",
+    "gh api -X PUT repos/o/r/pulls/1/merge-async --input merge.json",
   ]);
 });
 
@@ -238,4 +239,23 @@ test("pushing a release tag is denied, since it starts the release workflow", ()
     "git push origin v1-fix",
     "git tag -l",
   ]);
+});
+
+test("the release skill can dispatch only the exact main preparation workflow", () => {
+  const base = "a".repeat(40);
+  const dispatch = `gh workflow run prepare-release.yml --repo github.com/klaevv/vscode-copilot-status-bar --ref main -f bump=patch -f base=${base}`;
+  assert.equal(decide(dispatch), "allow");
+  expectAll("ask", [
+    dispatch.replace("--ref main", "--ref feature"),
+    dispatch.replace("bump=patch", "bump=latest"),
+    dispatch.replace("github.com/klaevv/", "github.com/elsewhere/"),
+    dispatch.replace(base, "a"),
+    dispatch + " -f extra=true",
+  ]);
+});
+
+test("reading an asynchronous merge result is allowed and writing it is denied", () => {
+  const endpoint = "repos/o/r/pulls/1/merge-async/630b9d5e-3f2a-4f7e-8b0c-2d5f9a8c1e42";
+  assert.equal(decide(`gh api -X GET ${endpoint}`), "allow");
+  assert.equal(decide(`gh api -X PUT ${endpoint}`), "deny");
 });
