@@ -1279,3 +1279,39 @@ test("a failed stat of an omitted cached log keeps the poll incomplete", async (
   omitted = true;
   assert.equal((await poll()).kind, "incomplete");
 });
+
+test("existing logs that left an untruncated listing yield their slots to newly listed logs", async (t) => {
+  let hidden = false;
+  const { chat, home, poll } = setup(t, {
+    ...files,
+    list: async (directory, limit, guard) =>
+      (await files.list(directory, limit, guard)).filter((file) => !(hidden && /b-\d+\.jsonl$/.test(file))),
+  });
+  const chats = path.join(home, "storage", "chatSessions");
+  chat("a-old", [{ promptTokens: 111, modelState: { completedAt: 1000 } }]);
+  for (let index = 0; index < 4095; index++) fs.writeFileSync(path.join(chats, `b-${index}.jsonl`), "");
+  assert.equal((await poll()).usage.usedTokens, 111);
+
+  hidden = true;
+  chat("z-new", [{ promptTokens: 999, modelState: { completedAt: 9000 } }]);
+  let result;
+  for (let attempt = 0; attempt < 3 && result?.usage?.usedTokens !== 999; attempt++) result = await poll();
+  assert.deepEqual(result, { kind: "usage", usage: { usedTokens: 999, at: 9000, source: "VS Code chat" } });
+});
+
+test("an omitted cached log that became unverifiable does not keep the poll incomplete", async (t) => {
+  let swapped = false;
+  const { chat, poll } = setup(t, {
+    ...files,
+    list: async (directory, limit, guard) =>
+      (await files.list(directory, limit, guard)).filter((file) => !(swapped && file.endsWith("b-linked.jsonl"))),
+    stat: async (file) => {
+      if (swapped && file.endsWith("b-linked.jsonl")) throw new UnverifiedLog();
+      return files.stat(file);
+    },
+  });
+  chat("b-linked", [{ promptTokens: 111, modelState: { completedAt: 1000 } }]);
+  assert.equal((await poll()).kind, "usage");
+  swapped = true;
+  for (let index = 0; index < 12; index++) assert.equal((await poll()).kind, "usage");
+});
