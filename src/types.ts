@@ -26,8 +26,8 @@ export interface ContextDisplay extends ContextUsage {
 export type ContextStatus = "waiting" | "unavailable" | "unsupported";
 
 export type ContextPoll =
-  | { kind: "usage"; usage: ContextDisplay | null }
-  | { kind: "incomplete"; usage?: ContextDisplay }
+  | { kind: "usage"; usage: ContextDisplay | null; undatedFile?: string }
+  | { kind: "incomplete"; usage?: ContextDisplay; undatedFile?: string }
   | { kind: "unsupported" };
 
 export type DisplayMode = "Used" | "Remaining";
