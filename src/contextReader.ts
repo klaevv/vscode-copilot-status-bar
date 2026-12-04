@@ -179,12 +179,16 @@ export function createContextReader(
     guard();
     const alreadyStatted = new Set<string>();
     let omittedCheckFailed = false;
-    const cachePressure = entries.size >= MAX_SOURCE_ENTRIES;
-    if ((fullScan || cachePressure) && !listingFailed) {
-      const present = new Set(listed);
-      const omittedFiles = [...entries.keys()].filter((file) => !present.has(file));
+    const listing = new Set(listed);
+    const listingIsComplete = fullScan && !listingFailed && !root.limited;
+    if (listingIsComplete) {
+      for (const file of entries.keys()) if (!listing.has(file)) entries.delete(file);
+    }
+    const checkOmittedLogs = !listingFailed && (fullScan ? root.limited : entries.size >= MAX_SOURCE_ENTRIES);
+    if (checkOmittedLogs) {
+      const omittedFiles = [...entries.keys()].filter((file) => !listing.has(file));
       const omitted = fullScan ? omittedFiles : omittedFiles.slice(0, STAT_LIMIT_BETWEEN_FULL_SCANS);
-      await forEachLimited(omitted, SESSION_STAT_CONCURRENCY, () => io.availableSlots() > 0, async (file) => {
+      const allChecked = await forEachLimited(omitted, SESSION_STAT_CONCURRENCY, () => io.availableSlots() > 0, async (file) => {
         guard();
         const entry = entries.get(file) as Entry;
         try {
@@ -202,20 +206,14 @@ export function createContextReader(
           entries.delete(file);
         }
       });
+      omittedCheckFailed ||= !allChecked;
     }
     let cacheFull = false;
-    const listedFiles = new Set(listed);
-    const unlistedOldestFirst = !fullScan || listingFailed || root.limited ? [] :
-      [...entries.values()].filter((entry) => !listedFiles.has(entry.file)).sort((a, b) => (a.mtime ?? 0) - (b.mtime ?? 0));
     for (const file of listed) {
       if (entries.has(file)) continue;
       if (entries.size >= MAX_SOURCE_ENTRIES) {
-        const evicted = unlistedOldestFirst.shift();
-        if (!evicted) {
-          cacheFull = true;
-          continue;
-        }
-        entries.delete(evicted.file);
+        cacheFull = true;
+        continue;
       }
       entries.set(file, { file, folder: source.classify ? undefined : THIS_WINDOW });
     }

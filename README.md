@@ -72,7 +72,8 @@ chat logs.
 It checks older sessions again during a full scan about once a minute.
 Switching chats does not move the figure. A new chat can have no saved usage
 until its first reply. A stale label means some sessions could not be checked.
-The best verified count can still update as readable sessions record newer replies.
+The best verified count can still update as readable sessions record newer replies,
+or as a recorded reply without a time is recounted in the same session file.
 
 Context usage requires macOS 11 or later or Linux with
 access to `/proc/self/fd`. Quota and reset countdown remain available on other

@@ -1317,3 +1317,47 @@ test("an omitted cached log that became unverifiable does not keep the poll inco
   swapped = true;
   for (let index = 0; index < 12; index++) assert.equal((await poll()).kind, "usage");
 });
+
+test("a log that falls out of the listing while still on disk stops being shown after a full scan", async (t) => {
+  let hidden = false;
+  const { chat, poll } = setup(t, {
+    ...files,
+    list: async (directory, limit, guard) =>
+      (await files.list(directory, limit, guard)).filter((file) => !(hidden && file.endsWith("aged-out.jsonl"))),
+  });
+  chat("aged-out", [{ promptTokens: 111, modelState: { completedAt: 1000 } }]);
+  assert.equal((await poll()).usage.usedTokens, 111);
+
+  hidden = true;
+  let result;
+  for (let attempt = 0; attempt < 12; attempt++) result = await poll();
+  assert.deepEqual(result, { kind: "usage", usage: null });
+});
+
+test("an omitted cached log whose stat could not be scheduled keeps the poll incomplete", async (t) => {
+  let armed = false;
+  const io = createSessionIO(100);
+  const starvedOnce = Object.assign((...args) => io(...args), {
+    availableSlots: () => {
+      if (!armed) return io.availableSlots();
+      armed = false;
+      return 0;
+    },
+  });
+  const { chat, home, poll } = setup(t, {
+    ...files,
+    list: async (directory, limit, guard) => {
+      const listed = await files.list(directory, limit, guard);
+      armed = true;
+      return listed;
+    },
+  }, undefined, starvedOnce);
+  const chats = path.join(home, "storage", "chatSessions");
+  chat("a-gone", [{ promptTokens: 222, modelState: { completedAt: 2000 } }]);
+  for (let index = 0; index < 4095; index++) fs.writeFileSync(path.join(chats, `b-${index}.jsonl`), "");
+  armed = false;
+  assert.equal((await poll()).usage.usedTokens, 222);
+
+  fs.unlinkSync(path.join(chats, "a-gone.jsonl"));
+  assert.equal((await poll()).kind, "incomplete");
+});
