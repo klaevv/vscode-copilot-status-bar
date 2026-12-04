@@ -40,7 +40,10 @@ test("formatDuration selects useful day, hour, and minute precision", () => {
   assert.equal(formatDuration(59), "0m");
   assert.equal(formatDuration(60), "1m");
   assert.equal(formatDuration(3_661), "1h 1m");
-  assert.equal(formatDuration(90_061), "1d 1h");
+  assert.equal(formatDuration(86_399), "23h 59m");
+  assert.equal(formatDuration(86_400), "1d");
+  assert.equal(formatDuration(90_061), "1d");
+  assert.equal(formatDuration(3 * 86_400 + 4 * 3600), "3d");
   assert.equal(formatDuration(Number.POSITIVE_INFINITY), "0m");
 });
 
@@ -48,7 +51,7 @@ test("resetText uses the exact time when the API supplies one", () => {
   const now = Date.parse("2026-08-26T12:00:00.000Z");
   const reset = new Date("2026-08-27T14:31:00.000Z");
 
-  assert.equal(resetText(reset, true, now), "1d 2h");
+  assert.equal(resetText(reset, true, now), "1d");
   assert.equal(resetText(new Date(now - 1), true, now), "0m");
 });
 
