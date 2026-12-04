@@ -51,6 +51,13 @@ which includes the experimental context usage. `npm run package` builds and
 checks the Marketplace `.vsix`, which leaves it out; see
 the [invariants](ARCHITECTURE.md#invariants).
 
+To try the current checkout in your everyday editor, run `npm run install:local`
+and then **Developer: Reload Window**. It packages the Marketplace build and
+installs it over the installed copy with `--force`, because a test build shares
+the installed version number and the editor would otherwise keep the old one.
+It calls `code`; pass `-- --cli <command>` or set `EDITOR_CLI` for another
+editor, such as `code-insiders` or `cursor`.
+
 ## Making a change
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) gives the invariants every change keeps
