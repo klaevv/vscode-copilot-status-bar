@@ -40,6 +40,10 @@ const MAX_RETRY_BACKOFF_POLLS = POLLS_PER_FULL_SCAN;
 // Above the longest line any source accepts (a 32 MiB chat line), so every line fits in one poll.
 const READ_BUDGET_BYTES_PER_POLL = 64 * 1024 * 1024;
 
+function withoutIdentity({ identity: _identity, ...display }: ContextDisplay & { identity: string }): ContextDisplay {
+  return display;
+}
+
 class PollSuperseded extends Error {}
 
 interface Entry extends KnownLog {
@@ -173,24 +177,53 @@ export function createContextReader(
       return [];
     });
     guard();
-    if (fullScan && !root.limited && !listingFailed) {
-      const present = new Set(listed);
-      for (const file of entries.keys()) {
-        if (present.has(file)) continue;
-        entries.delete(file);
-        tails.delete(file);
-      }
+    const alreadyStatted = new Set<string>();
+    let omittedCheckFailed = false;
+    const listing = new Set(listed);
+    const listingIsComplete = fullScan && !listingFailed && !root.limited;
+    if (listingIsComplete) {
+      for (const file of entries.keys()) if (!listing.has(file)) entries.delete(file);
     }
+    const checkOmittedLogs = !listingFailed && (fullScan ? root.limited : entries.size >= MAX_SOURCE_ENTRIES);
+    if (checkOmittedLogs) {
+      const omittedFiles = [...entries.keys()].filter((file) => !listing.has(file));
+      const omitted = fullScan ? omittedFiles : omittedFiles.slice(0, STAT_LIMIT_BETWEEN_FULL_SCANS);
+      const allChecked = await forEachLimited(omitted, SESSION_STAT_CONCURRENCY, () => io.availableSlots() > 0, async (file) => {
+        guard();
+        const entry = entries.get(file) as Entry;
+        try {
+          entry.stat = await root.stat(file);
+          entry.mtime = entry.stat.mtime;
+          delete entry.retryAt;
+          alreadyStatted.add(file);
+        } catch (error) {
+          if (error instanceof PollSuperseded) throw error;
+          if (error instanceof UnverifiedLog) return;
+          if (!isMissingSessionPath(error)) {
+            omittedCheckFailed = true;
+            return;
+          }
+          entries.delete(file);
+        }
+      });
+      omittedCheckFailed ||= !allChecked;
+    }
+    let cacheFull = false;
     for (const file of listed) {
-      if (entries.size >= MAX_SOURCE_ENTRIES && !entries.has(file)) continue;
-      if (!entries.has(file)) entries.set(file, { file, folder: source.classify ? undefined : THIS_WINDOW });
+      if (entries.has(file)) continue;
+      if (entries.size >= MAX_SOURCE_ENTRIES) {
+        cacheFull = true;
+        continue;
+      }
+      entries.set(file, { file, folder: source.classify ? undefined : THIS_WINDOW });
     }
 
     const due = [...entries.values()].filter((entry) => (entry.retryAt ?? 0) <= poll);
     const firstLook = new Set(due.filter((entry) => !entry.stat && entry.failures === undefined).map((entry) => entry.file));
     const plannedStats = [...new Set([...firstLook, ...logsToStat(due, folders, fullScan, HOT_LOGS_PER_SOURCE)])];
-    const toStat = fullScan ? plannedStats : plannedStats.slice(0, STAT_LIMIT_BETWEEN_FULL_SCANS);
-    let changed = listingFailed || plannedStats.length > toStat.length;
+    const pendingStats = plannedStats.filter((file) => !alreadyStatted.has(file));
+    const toStat = fullScan ? pendingStats : pendingStats.slice(0, STAT_LIMIT_BETWEEN_FULL_SCANS);
+    let changed = listingFailed || cacheFull || omittedCheckFailed || pendingStats.length > toStat.length;
     const allScheduled = await forEachLimited(toStat, SESSION_STAT_CONCURRENCY, () => io.availableSlots() > 0, async (file) => {
       guard();
       const entry = entries.get(file) as Entry;
@@ -209,7 +242,7 @@ export function createContextReader(
 
     const classifier = source.classify;
     if (classifier) {
-      for (const file of toStat) {
+      for (const file of [...alreadyStatted, ...toStat]) {
         const entry = entries.get(file);
         if (!entry?.stat || !needsClassifying(entry.folder, entry.classifiedAt, entry.stat)) continue;
         const stat = entry.stat;
@@ -300,7 +333,7 @@ export function createContextReader(
       const fullScan = poll % POLLS_PER_FULL_SCAN === 0 || folderList !== lastFolders;
       lastFolders = folderList;
 
-      const results: ContextDisplay[][] = sources.map(() => []);
+      const results: (ContextDisplay & { identity: string })[][] = sources.map(() => []);
       const nextTails = new Map<string, Tail>();
       let incomplete = workspaceIncomplete;
       let limited = false;
@@ -355,15 +388,17 @@ export function createContextReader(
           const { usage, stat } = tail;
           nextTails.set(file, index < SESSIONS_PER_SOURCE ? tail : { stat, usage });
           if (!usage) continue;
-          results[sourceIndex].push({ ...usage, source: state.source.name });
+          results[sourceIndex].push({ ...usage, source: state.source.name, identity: stat.identity });
         }
       }
       tails = nextTails;
       if (!isActive()) return { kind: "incomplete" };
       const readings = results.flat();
-      const usage = latestUsage(readings);
-      if (limited || incomplete) return usage ? { kind: "incomplete", usage } : { kind: "incomplete" };
-      return { kind: "usage", usage };
+      const latest = latestUsage(readings);
+      const usage = latest ? withoutIdentity(latest) : null;
+      const undated = latest && latest.at === undefined ? { undatedFile: latest.identity } : {};
+      if (limited || incomplete) return usage ? { kind: "incomplete", usage, ...undated } : { kind: "incomplete" };
+      return { kind: "usage", usage, ...undated };
     } catch {
       return { kind: "incomplete" };
     }
