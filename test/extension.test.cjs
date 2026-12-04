@@ -7,7 +7,7 @@ const CONTEXT_POLL_MS = 5000;
 const DEFAULT = { warning: 80, error: 90 };
 const EXTENSION_PATH = require.resolve("../out/extension.js");
 
-function loadExtension(t, { showContextUsage = true, extraSettings = {}, readContext, readQuota = () => new Promise(() => {}), pick } = {}) {
+function loadExtension(t, { showContextUsage = true, extraSettings = {}, readContext, readQuota = () => new Promise(() => {}), pick = () => undefined } = {}) {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const updates = [];
   const handlers = {};
@@ -207,7 +207,8 @@ test("activation renders with the thresholds already configured", async (t) => {
   assert.deepEqual(updates.at(-1).thresholds, { warning: 40, error: 60 });
 });
 
-const SETTINGS_ARGS = ["workbench.action.openSettings", "@ext:Appforge.vscode-copilot-status-bar"];
+const manifest = require("../package.json");
+const SETTINGS_ARGS = ["workbench.action.openSettings", `@ext:${manifest.publisher}.${manifest.name}`];
 
 test("the Open Settings command opens the settings filtered to this extension", async (t) => {
   const { handlers, executed, activate } = loadExtension(t, { showContextUsage: false });

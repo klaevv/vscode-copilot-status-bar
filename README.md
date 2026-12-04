@@ -47,8 +47,9 @@ without notice.
 The yellow threshold must be lower than the red one. If it is not, or a value is
 not a whole number from 1 to 100, both thresholds use their defaults.
 
-To reach them, click the status bar item and choose **Change highlight thresholds
-and other settings…**, or run **Copilot Status Bar: Open Settings**.
+To open these settings, run **Copilot Status Bar: Open Settings**. Once a quota
+is showing, you can also click the status bar item and choose **Change highlight
+thresholds and other settings…**.
 
 <!-- context-usage:start -->
 ## Context usage (experimental)
