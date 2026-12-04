@@ -7,17 +7,38 @@ const CONTEXT_POLL_MS = 5000;
 const DEFAULT = { yellow: 80, red: 90 };
 const EXTENSION_PATH = require.resolve("../out/extension.js");
 
-function loadExtension(t, { showContextUsage = true, extraSettings = {}, readContext, readQuota = () => new Promise(() => {}), pick = () => undefined } = {}) {
+function loadExtension(t, {
+  showContextUsage = true,
+  extraSettings = {},
+  readContext,
+  readQuota = () => new Promise(() => {}),
+  signIn = async () => {},
+  pick = () => undefined,
+  input = () => undefined,
+} = {}) {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const updates = [];
   const handlers = {};
   const executed = [];
   const settings = { showContextUsage, ...extraSettings };
+  const output = { appendLine: t.mock.fn(), show: t.mock.fn(), dispose: t.mock.fn() };
+  const createOutputChannel = t.mock.fn(() => output);
+  const updateSetting = t.mock.fn(async () => {});
+  const showQuickPick = t.mock.fn(async (items, options) => pick(items, options));
+  const showInputBox = t.mock.fn(async (options) => input(options));
+  const showInformationMessage = t.mock.fn(async () => {});
+  const disposeStatusBar = t.mock.fn();
+  const subscriptions = [];
   let onConfigurationChange;
+  let onSessionChange;
   const vscode = {
-    window: { createOutputChannel: () => ({}), showQuickPick: async (items) => pick(items) },
+    window: { createOutputChannel, showQuickPick, showInputBox, showInformationMessage },
+    ConfigurationTarget: { Global: 1 },
     workspace: {
-      getConfiguration: () => ({ get: (name, fallback) => (name in settings ? settings[name] : fallback) }),
+      getConfiguration: (section) => {
+        assert.equal(section, "copilotStatusBar");
+        return { get: (name, fallback) => (name in settings ? settings[name] : fallback), update: updateSetting };
+      },
       onDidChangeConfiguration: (listener) => {
         onConfigurationChange = listener;
         return {};
@@ -27,17 +48,22 @@ function loadExtension(t, { showContextUsage = true, extraSettings = {}, readCon
       registerCommand: (name, handler) => ((handlers[name] = handler), {}),
       executeCommand: async (...args) => void executed.push(args),
     },
-    authentication: { onDidChangeSessions: () => ({}) },
+    authentication: {
+      onDidChangeSessions: (listener) => {
+        onSessionChange = listener;
+        return {};
+      },
+    },
   };
   const stubs = {
     vscode,
     "./contextReader": { createContextReader: () => readContext },
     "./logFiles": { supportsContextUsage: () => true },
-    "./quotaClient": { readLatestQuota: readQuota },
+    "./quotaClient": { readLatestQuota: readQuota, signIn },
     "./statusBar": {
       StatusBar: class {
-        update(state, _displayMode, usage, thresholds) { updates.push({ state, usage, thresholds }); }
-        dispose() {}
+        update(state, displayMode, usage, thresholds) { updates.push({ state, displayMode, usage, thresholds }); }
+        dispose() { disposeStatusBar(); }
       },
       createUsageQuickPickItems: () => [{ label: "refresh", action: "setRefreshInterval" }, { label: "settings", action: "openSettings" }],
     },
@@ -58,7 +84,17 @@ function loadExtension(t, { showContextUsage = true, extraSettings = {}, readCon
     updates,
     handlers,
     executed,
-    activate: () => activate({ subscriptions: [] }),
+    output,
+    createOutputChannel,
+    updateSetting,
+    showQuickPick,
+    showInputBox,
+    showInformationMessage,
+    disposeStatusBar,
+    subscriptions,
+    activate: () => activate({ subscriptions }),
+    deactivate,
+    changeSession: (id) => onSessionChange({ provider: { id } }),
     setShowContextUsage: (value) => {
       settings.showContextUsage = value;
       onConfigurationChange({ affectsConfiguration: (key) => key === "copilotStatusBar.showContextUsage" });
@@ -82,11 +118,11 @@ test("local context renders before the first quota refresh settles", async (t) =
 
   activate();
   await setImmediate();
-  assert.deepEqual(updates, [{ state: { kind: "unavailable" }, usage: contextUsage, thresholds: DEFAULT }]);
+  assert.deepEqual(updates, [{ state: { kind: "unavailable" }, displayMode: "Used", usage: contextUsage, thresholds: DEFAULT }]);
 
   settleQuota({ kind: "signedOut" });
   await setImmediate();
-  assert.deepEqual(updates.at(-1), { state: { kind: "signedOut" }, usage: contextUsage, thresholds: DEFAULT });
+  assert.deepEqual(updates.at(-1), { state: { kind: "signedOut" }, displayMode: "Used", usage: contextUsage, thresholds: DEFAULT });
 });
 
 test("turning the setting off removes the figure and stops polling", async (t) => {
@@ -238,4 +274,185 @@ test("choosing the settings entry in the quota picker opens the settings", async
   await setImmediate();
   await handlers["copilotStatusBar.showUsage"]();
   assert.deepEqual(executed, [SETTINGS_ARGS]);
+});
+
+test("refresh logs failures and retains the last successful quota until sign-out", async (t) => {
+  const snapshot = { percentUsed: 50 };
+  const readQuota = t.mock.fn(async () => { throw new Error("quota offline"); });
+  const { activate, handlers, output, updates, createOutputChannel, subscriptions } = loadExtension(t, { showContextUsage: false, readQuota });
+  activate();
+  await setImmediate();
+  assert.equal(updates.at(-1).state.kind, "unavailable");
+  assert.deepEqual(createOutputChannel.mock.calls[0].arguments, ["Copilot Status Bar"]);
+  assert.ok(subscriptions.includes(output));
+  assert.match(output.appendLine.mock.calls[0].arguments[0], /\] refresh failed: quota offline$/);
+  handlers["copilotStatusBar.showLog"]();
+  assert.equal(output.show.mock.callCount(), 1);
+
+  const refresh = handlers["copilotStatusBar.refresh"];
+  readQuota.mock.mockImplementationOnce(async () => ({ kind: "ok", snapshot }));
+  await refresh();
+  assert.deepEqual(updates.at(-1).state, { kind: "ok", snapshot, stale: false });
+
+  readQuota.mock.mockImplementationOnce(async () => Promise.reject("still offline"));
+  await refresh();
+  assert.deepEqual(updates.at(-1).state, { kind: "ok", snapshot, stale: true });
+  assert.match(output.appendLine.mock.calls[1].arguments[0], /\] refresh failed: still offline$/);
+
+  readQuota.mock.mockImplementationOnce(async () => ({ kind: "signedOut" }));
+  await refresh();
+  assert.deepEqual(updates.at(-1).state, { kind: "signedOut" });
+});
+
+test("sign-in finishes before refreshing and only GitHub session changes trigger refresh", async (t) => {
+  const session = Promise.withResolvers();
+  const signIn = t.mock.fn(() => session.promise);
+  const readQuota = t.mock.fn(async () => ({ kind: "signedOut" }));
+  const { activate, changeSession, handlers, showInformationMessage, showQuickPick } = loadExtension(t, {
+    showContextUsage: false, signIn, readQuota,
+  });
+  activate();
+  await setImmediate();
+  await handlers["copilotStatusBar.showUsage"]();
+  assert.deepEqual(showInformationMessage.mock.calls[0].arguments, ["No Copilot quota yet. Sign in to GitHub and refresh."]);
+  assert.equal(showQuickPick.mock.callCount(), 0);
+
+  const signingIn = handlers["copilotStatusBar.signIn"]();
+  assert.equal(signIn.mock.callCount(), 1);
+  assert.equal(readQuota.mock.callCount(), 1);
+  session.resolve();
+  await signingIn;
+  assert.equal(readQuota.mock.callCount(), 2);
+
+  changeSession("microsoft");
+  assert.equal(readQuota.mock.callCount(), 2);
+  changeSession("github");
+  assert.equal(readQuota.mock.callCount(), 3);
+  await setImmediate();
+});
+
+test("countdown ticks use the display mode without fetching, and interval changes replace both timers", async (t) => {
+  const readQuota = t.mock.fn(async () => ({ kind: "ok", snapshot: {} }));
+  const readContext = t.mock.fn(async () => ({ kind: "usage", usage: { usedTokens: 400 } }));
+  const { activate, deactivate, disposeStatusBar, setSetting, updates } = loadExtension(t, {
+    extraSettings: { refreshIntervalSeconds: 100, countdownUpdateIntervalSeconds: 40, displayMode: "Remaining" },
+    readQuota,
+    readContext,
+  });
+  const tick = (seconds) => t.mock.timers.tick(seconds * 1000);
+  activate();
+  await setImmediate();
+  assert.equal(updates.at(-1).displayMode, "Remaining");
+  const initialUpdates = updates.length;
+  tick(39);
+  await setImmediate();
+  assert.equal(updates.length, initialUpdates);
+  tick(1);
+  assert.equal(updates.length, initialUpdates + 1);
+  assert.equal(readQuota.mock.callCount(), 1);
+
+  setSetting("displayMode", "invalid");
+  assert.equal(updates.at(-1).displayMode, "Used");
+  assert.equal(updates.length, initialUpdates + 2);
+  assert.equal(readQuota.mock.callCount(), 1);
+
+  setSetting("refreshIntervalSeconds", 60);
+  setSetting("countdownUpdateIntervalSeconds", 30);
+  await setImmediate();
+  assert.equal(readQuota.mock.callCount(), 3);
+  const updatesAfterSettings = updates.length;
+  tick(29);
+  await setImmediate();
+  assert.equal(updates.length, updatesAfterSettings);
+  tick(1);
+  await setImmediate();
+  assert.equal(updates.length, updatesAfterSettings + 1);
+  tick(10);
+  await setImmediate();
+  assert.equal(updates.length, updatesAfterSettings + 1);
+  tick(20);
+  await setImmediate();
+  assert.equal(readQuota.mock.callCount(), 4);
+  assert.equal(updates.length, updatesAfterSettings + 3);
+
+  deactivate();
+  const contextReads = readContext.mock.callCount();
+  tick(120);
+  await setImmediate();
+  assert.equal(readQuota.mock.callCount(), 4);
+  assert.equal(updates.length, updatesAfterSettings + 3);
+  assert.equal(readContext.mock.callCount(), contextReads);
+  assert.equal(disposeStatusBar.mock.callCount(), 1);
+});
+
+test("the quota picker opens the labeled refresh presets, marks the active interval, and saves the selection", async (t) => {
+  const { activate, handlers, showQuickPick, updateSetting } = loadExtension(t, {
+    showContextUsage: false,
+    readQuota: async () => ({ kind: "ok", snapshot: {} }),
+    pick: (items) => items.find((item) => item.action === "setRefreshInterval" || item.seconds === 3600),
+  });
+  activate();
+  await setImmediate();
+  await handlers["copilotStatusBar.showUsage"]();
+  assert.equal(showQuickPick.mock.callCount(), 2);
+  assert.deepEqual(showQuickPick.mock.calls[0].arguments[1], { title: "Copilot Quota", placeHolder: "Premium request quota" });
+  const [presets, options] = showQuickPick.mock.calls[1].arguments;
+  assert.deepEqual(presets.map(({ label, description }) => [label, description]), [
+    ["1m", undefined], ["5m", "current"], ["10m", undefined], ["15m", undefined],
+    ["30m", undefined], ["1h", undefined], ["Custom…", undefined],
+  ]);
+  assert.deepEqual(options, { title: "Copilot Status Bar: Refresh Interval", placeHolder: "How often to refresh the Copilot quota from GitHub" });
+  assert.deepEqual(updateSetting.mock.calls.map(({ arguments: args }) => args), [["refreshIntervalSeconds", 3600, 1]]);
+});
+
+test("a custom interval is validated and persisted only after input is accepted", async (t) => {
+  let choice;
+  let entered;
+  const { activate, handlers, showInputBox, updateSetting } = loadExtension(t, {
+    showContextUsage: false,
+    extraSettings: { refreshIntervalSeconds: 125 },
+    pick: (items) => items.find((item) => item.label === choice),
+    input: () => entered,
+  });
+  activate();
+  const setInterval = handlers["copilotStatusBar.setRefreshInterval"];
+  await setInterval();
+  assert.equal(showInputBox.mock.callCount(), 0);
+  assert.equal(updateSetting.mock.callCount(), 0);
+
+  choice = "Custom…";
+  await setInterval();
+  const [options] = showInputBox.mock.calls[0].arguments;
+  assert.equal(options.title, "Refresh interval in seconds");
+  assert.equal(options.value, "125");
+  assert.match(options.validateInput("59"), /60 to 86400/);
+  assert.equal(options.validateInput("125"), undefined);
+  assert.equal(updateSetting.mock.callCount(), 0);
+
+  entered = "180";
+  await setInterval();
+  assert.deepEqual(updateSetting.mock.calls.map(({ arguments: args }) => args), [["refreshIntervalSeconds", 180, 1]]);
+});
+
+test("context polling skips overlaps and only renders complete results with changed token counts", async (t) => {
+  const pending = Promise.withResolvers();
+  const readContext = t.mock.fn(async () => ({ kind: "usage", usage: { usedTokens: 200 } }));
+  readContext.mock.mockImplementationOnce(() => pending.promise);
+  const { activate, pollTick, updates } = loadExtension(t, { readContext });
+  activate();
+  pollTick();
+  assert.equal(readContext.mock.callCount(), 1);
+  pending.resolve({ kind: "usage", usage: { usedTokens: 200 } });
+  await setImmediate();
+  assert.equal(updates.at(-1).usage.usedTokens, 200);
+
+  pollTick();
+  await setImmediate();
+  assert.equal(readContext.mock.callCount(), 2);
+  assert.equal(updates.length, 1);
+
+  readContext.mock.mockImplementationOnce(async () => ({ kind: "incomplete" }));
+  pollTick();
+  await setImmediate();
+  assert.equal(updates.length, 1);
 });
