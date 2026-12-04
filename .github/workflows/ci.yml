@@ -26,8 +26,8 @@ jobs:
         # The context reader has platform-specific file safety code and tests.
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    # Windows installs take longer than the other runners.
-    timeout-minutes: 10
+    # macOS availability can take a while.
+    timeout-minutes: 15
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
