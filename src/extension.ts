@@ -9,7 +9,7 @@ import { ContextUsage, DisplayMode, QuotaViewState } from "./types";
 
 let timer: NodeJS.Timeout | undefined;
 let countdownTimer: NodeJS.Timeout | undefined;
-let statusBar: StatusBar | undefined;
+let active: { statusBar: StatusBar; output: vscode.OutputChannel } | undefined;
 let quotaViewState: QuotaViewState = { kind: "unavailable" };
 let displayMode: DisplayMode = "Used";
 let thresholds: Thresholds = DEFAULT_THRESHOLDS;
@@ -21,7 +21,6 @@ const CONTEXT_POLL_MS = 5000;
 // False in Marketplace builds (scripts/build.cjs), undefined when unbundled. Write
 // each check out in full: esbuild folds only an inline check, then drops the feature.
 declare const CONTEXT_USAGE_BUILD: boolean | undefined;
-const output = vscode.window.createOutputChannel("Copilot Status Bar");
 
 const REFRESH_INTERVAL = { minSeconds: 60, defaultSeconds: 300 };
 const COUNTDOWN_INTERVAL = { minSeconds: 15, defaultSeconds: 60 };
@@ -77,20 +76,24 @@ function restartContextPolling(context: vscode.ExtensionContext) {
 }
 
 async function refresh() {
-  if (!statusBar) return;
+  const activation = active;
+  if (!activation) return;
   try {
-    quotaViewState = nextQuotaViewState(quotaViewState, await readLatestQuota());
+    const result = await readLatestQuota();
+    if (active !== activation) return;
+    quotaViewState = nextQuotaViewState(quotaViewState, result);
     renderQuota();
   } catch (err) {
-    output.appendLine(`[${new Date().toLocaleTimeString()}] refresh failed: ${err instanceof Error ? err.message : String(err)}`);
+    if (active !== activation) return;
+    activation.output.appendLine(`[${new Date().toLocaleTimeString()}] refresh failed: ${err instanceof Error ? err.message : String(err)}`);
     quotaViewState = nextQuotaViewState(quotaViewState, { kind: "error" });
     renderQuota();
   }
 }
 
 function renderQuota() {
-  if (!statusBar) return;
-  statusBar.update(quotaViewState, displayMode, lastContext, thresholds);
+  if (!active) return;
+  active.statusBar.update(quotaViewState, displayMode, lastContext, thresholds);
   statusBarShown = true;
 }
 
@@ -138,13 +141,17 @@ async function openSettings() {
 }
 
 async function handleSignIn() {
+  const activation = active;
+  if (!activation) return;
   try {
     await signIn();
   } catch {
-    output.appendLine(`[${new Date().toLocaleTimeString()}] GitHub sign-in did not complete.`);
+    if (active === activation) {
+      activation.output.appendLine(`[${new Date().toLocaleTimeString()}] GitHub sign-in did not complete.`);
+    }
     return;
   }
-  await refresh();
+  if (active === activation) await refresh();
 }
 
 const REFRESH_INTERVAL_PRESETS_SECONDS = [60, 300, 600, 900, 1800, 3600];
@@ -187,8 +194,9 @@ async function setRefreshInterval() {
 export function activate(context: vscode.ExtensionContext) {
   displayMode = readDisplayMode();
   thresholds = readThresholds();
-  statusBarShown = false;
-  statusBar = new StatusBar();
+  const statusBar = new StatusBar();
+  const output = vscode.window.createOutputChannel("Copilot Status Bar");
+  active = { statusBar, output };
   context.subscriptions.push(statusBar, output);
 
   context.subscriptions.push(
@@ -242,9 +250,16 @@ export function activate(context: vscode.ExtensionContext) {
 }
 
 export function deactivate() {
-  if (timer) clearInterval(timer);
-  if (countdownTimer) clearInterval(countdownTimer);
-  if (contextTimer) clearInterval(contextTimer);
+  const activation = active;
+  active = undefined;
+  clearInterval(timer);
+  clearInterval(countdownTimer);
+  clearInterval(contextTimer);
+  timer = undefined;
+  countdownTimer = undefined;
   contextTimer = undefined;
-  statusBar?.dispose();
+  quotaViewState = { kind: "unavailable" };
+  lastContext = null;
+  statusBarShown = false;
+  activation?.statusBar.dispose();
 }

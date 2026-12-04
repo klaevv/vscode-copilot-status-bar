@@ -21,8 +21,10 @@ function loadExtension(t, {
   const handlers = {};
   const executed = [];
   const settings = { showContextUsage, ...extraSettings };
-  const output = { appendLine: t.mock.fn(), show: t.mock.fn(), dispose: t.mock.fn() };
-  const createOutputChannel = t.mock.fn(() => output);
+  const makeOutput = () => ({ appendLine: t.mock.fn(), show: t.mock.fn(), dispose: t.mock.fn() });
+  const output = makeOutput();
+  const createOutputChannel = t.mock.fn(makeOutput);
+  createOutputChannel.mock.mockImplementationOnce(() => output);
   const updateSetting = t.mock.fn(async () => {});
   const showQuickPick = t.mock.fn(async (items, options) => pick(items, options));
   const showInputBox = t.mock.fn(async (options) => input(options));
@@ -349,6 +351,93 @@ test("rejected sign-in logs a safe message and does not fetch quota", async (t) 
   assert.equal(messages.length, 1);
   assert.match(messages[0], /^\[.+\] GitHub sign-in did not complete\.$/);
   assert.doesNotMatch(messages[0], /test-provider-token/);
+});
+
+test("sign-in completion from a previous activation cannot refresh or log", async (t) => {
+  const successful = Promise.withResolvers();
+  const rejected = Promise.withResolvers();
+  const signIn = t.mock.fn();
+  signIn.mock.mockImplementationOnce(() => successful.promise);
+  signIn.mock.mockImplementationOnce(() => rejected.promise, 1);
+  const readQuota = t.mock.fn(async () => ({ kind: "signedOut" }));
+  const { activate, deactivate, handlers, createOutputChannel } = loadExtension(t, { showContextUsage: false, signIn, readQuota });
+  activate();
+  await setImmediate();
+  const success = handlers["copilotStatusBar.signIn"]();
+  const failure = handlers["copilotStatusBar.signIn"]();
+  deactivate();
+  activate();
+  await setImmediate();
+
+  successful.resolve();
+  rejected.reject(new Error("consent canceled"));
+  await Promise.all([success, failure]);
+
+  assert.equal(readQuota.mock.callCount(), 2);
+  const channels = createOutputChannel.mock.calls.map(({ result }) => result);
+  assert.deepEqual(channels.map((channel) => channel.appendLine.mock.callCount()), [0, 0]);
+});
+
+test("a quota refresh that settles after deactivation never updates the disposed status bar", async (t) => {
+  const quota = Promise.withResolvers();
+  const { activate, deactivate, disposeStatusBar, handlers, updates } = loadExtension(t, {
+    showContextUsage: false,
+    readQuota: () => quota.promise,
+  });
+  activate();
+  const refresh = handlers["copilotStatusBar.refresh"]();
+  deactivate();
+  deactivate();
+  quota.resolve({ kind: "ok", snapshot: {} });
+  await refresh;
+
+  assert.deepEqual(updates, []);
+  assert.equal(disposeStatusBar.mock.callCount(), 1);
+});
+
+test("reactivation starts with fresh state and discards prior quota and context results", async (t) => {
+  const oldSnapshot = { percentUsed: 50 };
+  const lateQuota = Promise.withResolvers();
+  const failedQuota = Promise.withResolvers();
+  const lateContext = Promise.withResolvers();
+  const newContext = { usedTokens: 200 };
+  const readQuota = t.mock.fn(() => new Promise(() => {}));
+  const readContext = t.mock.fn(async () => ({ kind: "usage", usage: newContext }));
+  readQuota.mock.mockImplementationOnce(async () => ({ kind: "ok", snapshot: oldSnapshot }));
+  readContext.mock.mockImplementationOnce(async () => ({ kind: "usage", usage: { usedTokens: 100 } }));
+  const { activate, deactivate, handlers, pollTick, updates, createOutputChannel } = loadExtension(t, { readQuota, readContext });
+  activate();
+  await setImmediate();
+  assert.deepEqual(updates.at(-1), {
+    state: { kind: "ok", snapshot: oldSnapshot, stale: false }, displayMode: "Used", usage: { usedTokens: 100 }, thresholds: DEFAULT,
+  });
+
+  readQuota.mock.mockImplementationOnce(() => lateQuota.promise);
+  const refresh = handlers["copilotStatusBar.refresh"]();
+  readQuota.mock.mockImplementationOnce(() => failedQuota.promise);
+  const failure = handlers["copilotStatusBar.refresh"]();
+  readContext.mock.mockImplementationOnce(() => lateContext.promise);
+  pollTick();
+  deactivate();
+  const previousUpdates = updates.length;
+  activate();
+  await setImmediate();
+
+  lateQuota.resolve({ kind: "ok", snapshot: oldSnapshot });
+  failedQuota.reject(new Error("old quota request failed"));
+  lateContext.resolve({ kind: "usage", usage: { usedTokens: 999 } });
+  await Promise.all([refresh, failure]);
+  await setImmediate();
+
+  assert.deepEqual(updates.slice(previousUpdates), [{
+    state: { kind: "unavailable" }, displayMode: "Used", usage: newContext, thresholds: DEFAULT,
+  }]);
+  const channels = createOutputChannel.mock.calls.map(({ result }) => result);
+  assert.equal(channels.length, 2);
+  assert.notEqual(channels[0], channels[1]);
+  assert.deepEqual(channels.map((channel) => channel.appendLine.mock.callCount()), [0, 0]);
+  handlers["copilotStatusBar.showLog"]();
+  assert.deepEqual(channels.map((channel) => channel.show.mock.callCount()), [0, 1]);
 });
 
 test("countdown ticks use the display mode without fetching, and interval changes replace both timers", async (t) => {
