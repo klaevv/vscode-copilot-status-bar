@@ -41,4 +41,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { bundle };
+module.exports = { bundle, options };
