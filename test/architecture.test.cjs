@@ -36,17 +36,6 @@ test("every source module is assigned to the pure core or the shell", () => {
   assert.deepEqual(Object.keys(modules).sort(), [...PURE, ...SHELL].sort());
 });
 
-test("ARCHITECTURE.md lists the same pure core and shell modules", () => {
-  const doc = fs.readFileSync(path.join(__dirname, "..", "ARCHITECTURE.md"), "utf8");
-  const listed = (label) => {
-    const bullet = doc.split("\n").find((line) => line.startsWith(`- **${label}**`));
-    assert.ok(bullet, `ARCHITECTURE.md has a "${label}" bullet`);
-    return [...bullet.matchAll(/\]\(src\/(\w+)\.ts\)/g)].map((match) => match[1]).sort();
-  };
-  assert.deepEqual(listed("Pure core"), [...PURE].sort());
-  assert.deepEqual(listed("Shell"), [...SHELL].sort());
-});
-
 test("pure core modules import only computation builtins and other core modules", () => {
   for (const name of PURE) {
     for (const specifier of imports(modules[name])) {

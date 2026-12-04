@@ -71,7 +71,7 @@ function contextSegment(context: ContextUsage | null): string {
 }
 
 function contextLine(context: ContextUsage | null): string {
-  return context ? `\n\nLatest chat context: ${context.usedTokens.toLocaleString()} tokens` : "";
+  return context ? `\n\nLatest reply context: ${context.usedTokens.toLocaleString()} tokens` : "";
 }
 
 function renderTooltip(
@@ -85,7 +85,7 @@ function renderTooltip(
   // planName comes from GitHub: as text, a link or image in it stays inert.
   md.appendMarkdown("Plan: ").appendText(snapshot.planName).appendMarkdown("\n\n");
   if (snapshot.unlimited) {
-    md.appendMarkdown("Unlimited entitlement\n\n");
+    md.appendMarkdown("Unlimited quota\n\n");
   } else {
     md.appendMarkdown(`${usage} of ${snapshot.entitlement}\n\n`);
   }

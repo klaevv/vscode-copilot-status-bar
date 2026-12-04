@@ -36,12 +36,12 @@ without notice.
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| `copilotStatusBar.refreshIntervalSeconds` | `300` | How often to re-fetch Copilot quota from GitHub. |
-| `copilotStatusBar.countdownUpdateIntervalSeconds` | `60` | How often to update the local reset countdown without making a network request. |
+| `copilotStatusBar.refreshIntervalSeconds` | `300` | How often to refresh the Copilot quota from GitHub. |
+| `copilotStatusBar.countdownUpdateIntervalSeconds` | `60` | How often the reset countdown ticks, without making a network request. |
 | `copilotStatusBar.displayMode` | `Used` | Show the percentage of quota used (`Used`) or remaining (`Remaining`). |
 
 <!-- context-usage:start -->
-## Context tokens (experimental)
+## Context usage (experimental)
 
 Context usage is not in the Marketplace release yet; it is available in a
 development build (see [CONTRIBUTING.md](CONTRIBUTING.md)). Turn on
@@ -90,7 +90,7 @@ differently, and the Claude agent's widget appears to leave out cached tokens.
   appear. Only the most recent sessions are checked every 5 seconds.
 - Tool data moved with a custom home directory is not found. A tool directory
   that is a symlink, such as a `~/.claude` managed by stow or chezmoi, is
-  followed, but a session file or folder inside it that links somewhere else is
+  followed, but a session log or folder inside it that links somewhere else is
   ignored, as is anything that is not a regular file.
 - An agent session started through a symlinked path, such as `~/dev/app` where
   `~/dev` links to `/Volumes/x/dev`, matches a window opened on that same
@@ -98,7 +98,7 @@ differently, and the Claude agent's widget appears to leave out cached tokens.
   real path matches a window opened on either. The session's folder is
   compared as case-sensitive text and is never looked up on disk. A session
   recorded with a different spelling can be skipped on a case-insensitive volume.
-- The reader skips agent logs larger than 512 MiB and VS Code chat logs larger
+- The reader skips agent logs larger than 512 MiB and VS Code chat session logs larger
   than 32 MiB. In an agent log, a single line longer than 8 MiB, such as a large
   tool result, is skipped and the rest of the log is still read.
 
@@ -113,11 +113,11 @@ Copilot, Claude, and Codex can change without notice. See
 
 | Command | Description |
 | --- | --- |
-| **Copilot Status Bar: Refresh** | Re-fetch and update the status bar. |
-| **Copilot Status Bar: Show Usage** | Show the usage summary quick-pick. |
+| **Copilot Status Bar: Refresh** | Refresh the quota and update the status bar. |
+| **Copilot Status Bar: Show Quota** | Show the quota summary quick-pick. |
 | **Copilot Status Bar: Sign In to GitHub** | Prompt a GitHub sign-in if needed. |
 | **Copilot Status Bar: Show Log** | Open diagnostic output for the latest refresh failures. |
-| **Copilot Status Bar: Set Refresh Interval** | Choose how often quota data is fetched. |
+| **Copilot Status Bar: Set Refresh Interval** | Choose how often the quota is refreshed. |
 
 ## Privacy and security
 
@@ -130,15 +130,15 @@ Copilot, Claude, and Codex can change without notice. See
   fixed message such as "could not be read as JSON", never response text.
 <!-- context-usage:start -->
 - Only if you turn on `showContextUsage`, the extension reads VS Code's local
-  chat session files for the current window, and Copilot agent session files in
+  chat session logs for the current window, and Copilot agent session logs in
   `~/.copilot/session-state` (shared with Copilot CLI) to find those started in
-  an open folder, and Claude session files for open folders under
-  `~/.claude/projects` (shared with Claude Code) and Codex session files under
+  an open folder, and Claude session logs for open folders under
+  `~/.claude/projects` (shared with Claude Code) and Codex session logs under
   `~/.codex/sessions` (shared with Codex). Those files contain your conversations; the extension takes token counts from them and
   does not log, store, or send their contents. To tell sessions apart it also
-  opens the start of session files that may belong to other folders: every
+  opens the start of session logs that may belong to other folders: every
   Copilot and Codex session, and Claude sessions in a project directory whose
-  name another folder shares. Between checks it keeps token counts, times, session file paths and
+  name another folder shares. Between checks it keeps token counts, times, session log paths and
   folder paths in memory, never conversation text.
 <!-- context-usage:end -->
 - Report a vulnerability privately; see [SECURITY.md](SECURITY.md).
@@ -157,8 +157,8 @@ For bugs and support requests, use the [GitHub issue tracker](https://github.com
 ## Development
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) to set up, check, and propose a change,
-and the [architecture and code guidelines](ARCHITECTURE.md) for module
-boundaries, offline behavior, and test expectations.
+and the [architecture and code guidelines](ARCHITECTURE.md) for invariants,
+module boundaries, and test expectations.
 
 ## Limitations
 

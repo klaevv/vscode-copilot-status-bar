@@ -1,7 +1,7 @@
 {
   "name": "vscode-copilot-status-bar",
   "displayName": "Copilot Status Bar",
-  "description": "Lightweight Copilot token usage meter in the VSCode status bar.",
+  "description": "Lightweight Copilot premium-request quota meter in the VS Code status bar.",
   "version": "1.1.0",
   "publisher": "Appforge",
   "license": "MIT",
@@ -59,7 +59,7 @@
       },
       {
         "command": "copilotStatusBar.showUsage",
-        "title": "Copilot Status Bar: Show Usage"
+        "title": "Copilot Status Bar: Show Quota"
       },
       {
         "command": "copilotStatusBar.signIn",
@@ -81,13 +81,15 @@
           "type": "number",
           "default": 300,
           "minimum": 60,
-          "description": "How often to re-fetch Copilot quota from GitHub, in seconds."
+          "maximum": 86400,
+          "description": "How often to refresh the Copilot quota from GitHub, in seconds."
         },
         "copilotStatusBar.countdownUpdateIntervalSeconds": {
           "type": "number",
           "default": 60,
           "minimum": 15,
-          "description": "How often to refresh the status bar's 'resets in' countdown between quota fetches, in seconds. Does not make a network request."
+          "maximum": 86400,
+          "description": "How often the status bar's 'resets in' countdown ticks between refreshes, in seconds. Does not make a network request."
         },
         "copilotStatusBar.displayMode": {
           "type": "string",
@@ -96,11 +98,11 @@
             "Remaining"
           ],
           "enumDescriptions": [
-            "Display the amount of Copilot usage consumed.",
-            "Display the remaining Copilot usage quota."
+            "Show how much of the Copilot quota is used.",
+            "Show how much of the Copilot quota remains."
           ],
           "default": "Used",
-          "description": "Choose how Copilot usage is displayed: usage consumed or usage remaining."
+          "description": "Choose whether the Copilot quota is shown as used or remaining."
         },
         "copilotStatusBar.showContextUsage": {
           "type": "boolean",
@@ -109,7 +111,7 @@
           "tags": [
             "experimental"
           ],
-          "description": "Experimental: show how many tokens the latest chat reply had in context. Reads local VS Code chat, Copilot, Claude, and Codex session files, which contain your conversations."
+          "description": "Experimental: show how many tokens the latest chat reply had in context. Reads local VS Code chat, Copilot, Claude, and Codex session logs, which contain your conversations."
         }
       }
     }

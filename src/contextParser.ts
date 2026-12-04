@@ -1,7 +1,8 @@
 import { ContextUsage } from "./types";
 
-// Parses chat session logs. Both formats are internal to VS Code or Copilot and
-// may change; anything unrecognized yields null instead of a guess.
+// Parses session logs into context usage. Each format is internal to the tool
+// that writes it and may change; anything unrecognized yields null instead of a
+// guess.
 
 type JsonObject = Record<string, unknown>;
 
@@ -161,7 +162,7 @@ export interface UsageParser {
   feed(lines: string): ContextUsage | null;
 }
 
-// A chat log is a series of edits, so the replayed state is kept between pieces.
+// A VS Code chat session log is a series of edits, so the replayed state is kept between pieces.
 export function createChatSessionParser(): UsageParser {
   let state: JsonObject | null = null;
   return {

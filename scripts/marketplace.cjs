@@ -33,7 +33,6 @@ const PACKAGE_FILES = [
   "extension/readme.md",
 ];
 
-// Ceilings, not targets: they hold the size baseline in ARCHITECTURE.md.
 const LIMITS = {
   "extension/media/icon.png": 50 * 1024,
   "extension/dist/extension.js": 32 * 1024,

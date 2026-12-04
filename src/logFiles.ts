@@ -6,8 +6,8 @@ import { ChangedLog, LogStat, ReadBytes } from "./sessionLog";
 
 // The context feature's only disk access. Everything above it goes through a
 // `SessionRoot`, which lists, stats, and reads only regular files that resolve
-// inside one session directory, without following a link out of it or blocking
-// on a special file. Keep every filesystem safeguard here.
+// inside one session root, without following a link out of it or blocking on a
+// special file. Keep every filesystem safeguard here.
 
 interface OpenLog {
   stat(): Promise<LogStat>;
@@ -29,7 +29,7 @@ export interface LogFiles {
 export class UnverifiedLog extends Error {}
 
 function logStat(stat: BigIntStats): LogStat {
-  if (!stat.isFile()) throw new Error("Not a regular session file");
+  if (!stat.isFile()) throw new Error("Not a regular session log");
   const identity = `${stat.dev}:${stat.ino}`;
   return {
     mtime: Number(stat.mtimeNs) / 1e6,
@@ -62,7 +62,7 @@ export const nodeFiles: LogFiles = {
   open: async (root, file) => {
     if (!isWithinRoot(root, file)) return undefined;
     const noFollow = process.platform === "darwin" ? DARWIN_NOFOLLOW_ANY : constants.O_NOFOLLOW;
-    // Non-blocking, so a FIFO planted in a session directory cannot hang a poll.
+    // Non-blocking, so a FIFO planted in a session root cannot hang a poll.
     const flags = constants.O_RDONLY | constants.O_NONBLOCK | noFollow;
     const handle = await fs.open(file, flags).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== "ELOOP") throw error;
@@ -88,7 +88,7 @@ export const nodeFiles: LogFiles = {
   realpath: (file) => fs.realpath(file),
 };
 
-// File access confined to one session directory.
+// File access confined to one session root.
 export interface SessionRoot {
   // The directory's canonical path; listed paths are built from it.
   readonly path: string;

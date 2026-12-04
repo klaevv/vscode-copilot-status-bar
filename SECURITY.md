@@ -21,8 +21,8 @@ Private reporting is the only channel.
 
 Include the extension version, VS Code version, operating system, the steps or
 file contents that trigger the problem, and what an attacker gains. Use
-synthetic data: never send a real token, cookie, or chat log, because chat logs
-contain conversations.
+synthetic data: never send a real token, cookie, or session log, because
+session logs contain conversations.
 
 ## What to expect
 
@@ -37,13 +37,13 @@ contain conversations.
 
 ## Scope
 
-[ARCHITECTURE.md](ARCHITECTURE.md#trust-boundaries) describes the trust
-boundaries. In scope:
+[ARCHITECTURE.md](ARCHITECTURE.md#invariants) lists the invariants this
+extension keeps. In scope:
 
 - the GitHub token reaching anything other than the quota endpoint, or being
   logged or written to disk
-- conversation text from chat logs leaving the extension, or a file outside the
-  session directories being read
+- conversation text from session logs leaving the extension, or a file outside
+  the session roots being read
 - a crafted GitHub response or session log that hangs the extension, exhausts
   memory or CPU, changes object prototypes, or renders as a link or image
 - a workspace being able to change what the extension reads or sends
@@ -53,8 +53,7 @@ boundaries. In scope:
 Out of scope:
 
 - GitHub changing or withdrawing the undocumented quota endpoint
-- the cases listed under "What is not a security bug" in
-  [ARCHITECTURE.md](ARCHITECTURE.md#trust-boundaries), such as a context figure
-  from the wrong session; report those as bugs
+- the cases [ARCHITECTURE.md](ARCHITECTURE.md#security) lists as not security
+  bugs, such as a context figure from the wrong session; report those as bugs
 - vulnerabilities in VS Code, GitHub, Copilot, Claude, or Codex themselves;
   report those to their vendors

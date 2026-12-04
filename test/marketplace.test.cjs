@@ -118,7 +118,7 @@ test("the release bundle has no context-usage code, and the development bundle h
   const development = await built(false);
   t.after(() => [release, development].forEach(({ dir }) => fs.rmSync(dir, { recursive: true, force: true })));
   for (const module of CONTEXT_MODULES) {
-    assert.equal(release.code.includes(`// src/${module}.ts`), false, `${module} is in the release bundle; see "Build and package" in ARCHITECTURE.md`);
+    assert.equal(release.code.includes(`// src/${module}.ts`), false, `${module} is in the release bundle; see the invariants in ARCHITECTURE.md`);
     assert.ok(development.code.includes(`// src/${module}.ts`), module);
   }
   for (const marker of CONTEXT_MARKERS.filter((marker) => development.code.includes(marker))) {

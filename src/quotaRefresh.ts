@@ -15,3 +15,15 @@ export function nextQuotaViewState(previous: QuotaViewState, result: QuotaRefres
       return previous.kind === "ok" ? { ...previous, stale: true } : { kind: "unavailable" };
   }
 }
+
+const MAX_INTERVAL_SECONDS = 24 * 60 * 60;
+
+export interface IntervalSetting {
+  minSeconds: number;
+  defaultSeconds: number;
+}
+
+export function intervalMs(seconds: unknown, { minSeconds, defaultSeconds }: IntervalSetting): number {
+  const valid = typeof seconds === "number" && Number.isFinite(seconds) ? seconds : defaultSeconds;
+  return Math.min(Math.max(minSeconds, valid), MAX_INTERVAL_SECONDS) * 1000;
+}

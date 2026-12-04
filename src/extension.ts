@@ -2,7 +2,7 @@ import * as vscode from "vscode";
 import { createContextReader } from "./contextReader";
 import { supportsContextUsage } from "./logFiles";
 import { readLatestQuota, signIn } from "./quotaClient";
-import { nextQuotaViewState } from "./quotaRefresh";
+import { intervalMs, nextQuotaViewState } from "./quotaRefresh";
 import { createUsageQuickPickItems, StatusBar } from "./statusBar";
 import { ContextUsage, DisplayMode, QuotaViewState } from "./types";
 
@@ -24,11 +24,14 @@ const CONTEXT_POLL_MS = 5000;
 declare const CONTEXT_USAGE_BUILD: boolean | undefined;
 const output = vscode.window.createOutputChannel("Copilot Status Bar");
 
+const REFRESH_INTERVAL = { minSeconds: 60, defaultSeconds: 300 };
+const COUNTDOWN_INTERVAL = { minSeconds: 15, defaultSeconds: 60 };
+
 function getConfig() {
   const c = vscode.workspace.getConfiguration("copilotStatusBar");
   return {
-    refreshIntervalSeconds: c.get<number>("refreshIntervalSeconds", 300),
-    countdownUpdateIntervalSeconds: c.get<number>("countdownUpdateIntervalSeconds", 60),
+    refreshIntervalSeconds: c.get<unknown>("refreshIntervalSeconds", 300),
+    countdownUpdateIntervalSeconds: c.get<unknown>("countdownUpdateIntervalSeconds", 60),
   };
 }
 
@@ -37,7 +40,7 @@ function readDisplayMode(): DisplayMode {
   return mode === "Remaining" ? "Remaining" : "Used";
 }
 
-// Opt-in: polls local chat logs only while the setting is on. No network call.
+// Opt-in: polls local session logs only while the setting is on. No network call.
 function restartContextPolling(context: vscode.ExtensionContext) {
   if (contextTimer) clearInterval(contextTimer);
   contextTimer = undefined;
@@ -109,24 +112,24 @@ function tickCountdown() {
 function restartTimer() {
   if (timer) clearInterval(timer);
   const cfg = getConfig();
-  timer = setInterval(() => void refresh(), Math.max(60, cfg.refreshIntervalSeconds) * 1000);
+  timer = setInterval(() => void refresh(), intervalMs(cfg.refreshIntervalSeconds, REFRESH_INTERVAL));
 }
 
 function restartCountdownTimer() {
   if (countdownTimer) clearInterval(countdownTimer);
   const cfg = getConfig();
-  countdownTimer = setInterval(tickCountdown, Math.max(15, cfg.countdownUpdateIntervalSeconds) * 1000);
+  countdownTimer = setInterval(tickCountdown, intervalMs(cfg.countdownUpdateIntervalSeconds, COUNTDOWN_INTERVAL));
 }
 
 async function showUsage() {
   if (quotaViewState.kind !== "ok") {
     await vscode.window.showInformationMessage(
-      "No Copilot quota data yet. Sign in to GitHub and refresh to populate usage.",
+      "No Copilot quota yet. Sign in to GitHub and refresh.",
     );
     return;
   }
   const picked = await vscode.window.showQuickPick(createUsageQuickPickItems(quotaViewState.snapshot, displayMode), {
-    title: "Copilot Usage",
+    title: "Copilot Quota",
     placeHolder: "Premium request quota",
   });
   if (picked?.action === "setRefreshInterval") {
@@ -158,7 +161,7 @@ async function setRefreshInterval() {
       })),
       { label: "Custom…", description: undefined, seconds: undefined },
     ],
-    { title: "Copilot Status Bar: Refresh Interval", placeHolder: "How often to re-fetch Copilot quota from GitHub" },
+    { title: "Copilot Status Bar: Refresh Interval", placeHolder: "How often to refresh the Copilot quota from GitHub" },
   );
   if (!picked) return;
 

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A refresh or countdown interval setting that is not a number, or is larger
+  than a day, no longer makes the timer fire about every millisecond.
+- The **Show Usage** command is now **Show Quota**, and settings and tooltips
+  use the same words for the quota throughout.
+
 <!-- context-usage:start -->
 - Experimental, off by default, and left out of the Marketplace package until
   it is ready: show how many tokens the latest Copilot, Claude, or Codex chat

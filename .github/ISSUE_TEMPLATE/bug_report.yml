@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Never paste a GitHub token, cookie, or chat session log here: chat logs contain your conversations. For a security problem, use [private reporting](https://github.com/klaevv/vscode-copilot-status-bar/security/advisories/new) instead.
+        Never paste a GitHub token, cookie, or session log here: session logs contain your conversations. For a security problem, use [private reporting](https://github.com/klaevv/vscode-copilot-status-bar/security/advisories/new) instead.
   - type: textarea
     id: what-happened
     attributes:

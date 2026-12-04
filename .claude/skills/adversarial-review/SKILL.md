@@ -12,12 +12,12 @@ Reviewers try to break the change; a verifier tries to break the findings. Only 
 Classify every finding:
 
 1. **Supply chain and release integrity**: CI, workflows, dependencies, scripts, packaging, publishing.
-2. **Local data handling**: tokens, chat logs, what is read, kept, logged or sent, and whether README or ARCHITECTURE claims about it are true.
+2. **Local data handling**: tokens, session logs, what is read, kept, logged or sent, and whether README or ARCHITECTURE claims about it are true.
 3. **Robustness** against hostile, corrupt or huge input: hangs, memory, CPU.
 4. **Ordinary bugs**: wrong output, broken behaviour.
 5. **Maintainability**: naming, structure, docs drift, test quality.
 
-A confirmed class 1 or 2 finding blocks, and so does a confirmed class 4 bug. Class 3 blocks when the fix is cheap. Class 5 never blocks; fix it only when trivial. Classify context-usage findings against "What is at stake" and "What is not a security bug" in [ARCHITECTURE.md](../../../ARCHITECTURE.md): the cases listed there are class 4, weighed against the complexity of a fix instead of blocking. This section is the one definition of the bar; other review instructions link here.
+A confirmed class 1 or 2 finding blocks, and so does a confirmed class 4 bug. Class 3 blocks when the fix is cheap. Class 5 never blocks; fix it only when trivial. Classify context-usage findings against the Security section of [ARCHITECTURE.md](../../../ARCHITECTURE.md): the cases it lists as not security bugs are class 4, weighed against the complexity of a fix instead of blocking. This section is the one definition of the bar; other review instructions link here.
 
 ## Steps
 
@@ -42,6 +42,6 @@ Every reviewer and verifier:
 
 ## Reviewer lenses
 
-- **Security**: an attacker who controls a session log, a workspace folder name, a GitHub response, or a pull request to this repo. Hunt reads outside the session directories, conversation text leaving the process, hangs and memory or CPU exhaustion, prototype pollution, settings a workspace can flip, new network egress, and supply-chain changes.
+- **Security**: an attacker who controls a session log, a workspace folder name, a GitHub response, or a pull request to this repo. Hunt reads outside the session roots, conversation text leaving the process, hangs and memory or CPU exhaustion, prototype pollution, settings a workspace can flip, new network egress, and supply-chain changes.
 - **Correctness**: hunt wrong output under edge cases: incremental reads, chunk and UTF-8 boundaries, timing and selection, state left behind when a setting changes, races between timers, render regressions in the existing quota features, and tests that pass without testing their claim.
 - **Outside maintainer**: reading cold and deciding whether to maintain this for years. Hunt docs that disagree with the code (quote both sides), trust claims that overreach, code that needs the PR history to understand, and tests pinned to implementation.
