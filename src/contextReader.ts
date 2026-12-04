@@ -205,7 +205,7 @@ export function createContextReader(
     }
     let cacheFull = false;
     const listedFiles = new Set(listed);
-    const unlistedOldestFirst = listingFailed || root.limited ? [] :
+    const unlistedOldestFirst = !fullScan || listingFailed || root.limited ? [] :
       [...entries.values()].filter((entry) => !listedFiles.has(entry.file)).sort((a, b) => (a.mtime ?? 0) - (b.mtime ?? 0));
     for (const file of listed) {
       if (entries.has(file)) continue;
