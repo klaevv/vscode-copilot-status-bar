@@ -8,7 +8,7 @@ quota and reset countdown visible in the status bar.
 - See the percentage of premium requests used or remaining and the time until reset,
   shown as days alone from a day out and as hours and minutes inside the last day.
 - Click the status bar item for plan, quota, reset, and last-updated details.
-- Get a yellow warning at 80% used and a red warning at 90% used in either display
+- Get a yellow status bar at 80% used and a red one at 90% used in either display
   mode, or move those thresholds with the settings below.
 - Keep the countdown current without making extra network requests.
 - Reuse your existing VS Code GitHub sign-in, with an explicit sign-in command
@@ -41,11 +41,15 @@ without notice.
 | `copilotStatusBar.refreshIntervalSeconds` | `300` | How often to refresh the Copilot quota from GitHub. |
 | `copilotStatusBar.countdownUpdateIntervalSeconds` | `60` | How often the reset countdown ticks, without making a network request. |
 | `copilotStatusBar.displayMode` | `Used` | Show the percentage of quota used (`Used`) or remaining (`Remaining`). |
-| `copilotStatusBar.warningThresholdPercent` | `80` | Whole percent of quota used (1–100) at which the status bar turns yellow. |
-| `copilotStatusBar.errorThresholdPercent` | `90` | Whole percent of quota used (1–100) at which the status bar turns red. |
+| `copilotStatusBar.yellowThresholdPercent` | `80` | Whole percent of quota used (1–100) at which the status bar turns yellow. |
+| `copilotStatusBar.redThresholdPercent` | `90` | Whole percent of quota used (1–100) at which the status bar turns red. |
 
 The yellow threshold must be lower than the red one. If it is not, or a value is
 not a whole number from 1 to 100, both thresholds use their defaults.
+
+To open these settings, run **Copilot Status Bar: Open Settings**. Once a quota
+is showing, you can also click the status bar item and choose **Change highlight
+thresholds and other settings…**.
 
 <!-- context-usage:start -->
 ## Context usage (experimental)
@@ -125,6 +129,7 @@ Copilot, Claude, and Codex can change without notice. See
 | **Copilot Status Bar: Sign In to GitHub** | Prompt a GitHub sign-in if needed. |
 | **Copilot Status Bar: Show Log** | Open diagnostic output for the latest refresh failures. |
 | **Copilot Status Bar: Set Refresh Interval** | Choose how often the quota is refreshed. |
+| **Copilot Status Bar: Open Settings** | Open this extension's settings, including the highlight thresholds. |
 
 ## Privacy and security
 

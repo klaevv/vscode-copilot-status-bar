@@ -5,8 +5,8 @@ import type { Thresholds } from "./quotaFormatting";
 
 const STATUS_BAR_PRIORITY = 100;
 const HIGHLIGHT_COLORS = {
-  error: "statusBarItem.errorBackground",
-  warning: "statusBarItem.warningBackground",
+  red: "statusBarItem.errorBackground",
+  yellow: "statusBarItem.warningBackground",
   none: undefined,
 } as const;
 
@@ -98,7 +98,7 @@ function renderTooltip(
 }
 
 export interface UsageQuickPickItem extends vscode.QuickPickItem {
-  action?: "setRefreshInterval";
+  action?: "setRefreshInterval" | "openSettings";
 }
 
 export function createUsageQuickPickItems(
@@ -115,6 +115,10 @@ export function createUsageQuickPickItems(
     {
       label: "$(gear) Change refresh interval…",
       action: "setRefreshInterval",
+    },
+    {
+      label: "$(settings-gear) Change highlight thresholds and other settings…",
+      action: "openSettings",
     },
   ];
 }

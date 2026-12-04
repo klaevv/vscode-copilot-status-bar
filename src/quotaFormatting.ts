@@ -59,25 +59,25 @@ export function formatResetDate(resetDate: Date, resetDateHasTime: boolean): str
 }
 
 export interface Thresholds {
-  warning: number;
-  error: number;
+  yellow: number;
+  red: number;
 }
 
-export type Highlight = "error" | "warning" | "none";
+export type Highlight = "red" | "yellow" | "none";
 
-export const DEFAULT_THRESHOLDS: Thresholds = { warning: 80, error: 90 };
+export const DEFAULT_THRESHOLDS: Thresholds = { yellow: 80, red: 90 };
 
 function isPercent(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 100;
 }
 
-export function resolveThresholds(warning: unknown, error: unknown): Thresholds {
-  if (!isPercent(warning) || !isPercent(error) || warning >= error) return DEFAULT_THRESHOLDS;
-  return { warning, error };
+export function resolveThresholds(yellow: unknown, red: unknown): Thresholds {
+  if (!isPercent(yellow) || !isPercent(red) || yellow >= red) return DEFAULT_THRESHOLDS;
+  return { yellow, red };
 }
 
-export function highlightFor(percentUsed: number, { warning, error }: Thresholds): Highlight {
-  if (percentUsed >= error) return "error";
-  if (percentUsed >= warning) return "warning";
+export function highlightFor(percentUsed: number, { yellow, red }: Thresholds): Highlight {
+  if (percentUsed >= red) return "red";
+  if (percentUsed >= yellow) return "yellow";
   return "none";
 }

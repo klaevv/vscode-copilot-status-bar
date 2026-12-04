@@ -9,7 +9,7 @@ class MarkdownString {
   appendText(value) { this.value += value.replace(/[\\`*_{}[\]()#+\-.!<>|~$]/g, "\\$&"); return this; }
 }
 
-function renderItem(t, { planName = "Pro", percentUsed = 50, unlimited = false, thresholds = { warning: 80, error: 90 } } = {}) {
+function renderItem(t, { planName = "Pro", percentUsed = 50, unlimited = false, thresholds = { yellow: 80, red: 90 } } = {}) {
   const item = { show() {}, dispose() {} };
   const vscode = {
     MarkdownString,
@@ -55,10 +55,18 @@ test("the tooltip escapes Markdown in the remote plan name, so no link or image 
 });
 
 test("the background turns yellow and red at the configured thresholds", (t) => {
-  const thresholds = { warning: 40, error: 60 };
+  const thresholds = { yellow: 40, red: 60 };
   assert.equal(renderItem(t, { percentUsed: 39, thresholds }).backgroundColor, undefined);
   assert.equal(renderItem(t, { percentUsed: 40, thresholds }).backgroundColor.id, "statusBarItem.warningBackground");
   assert.equal(renderItem(t, { percentUsed: 60, thresholds }).backgroundColor.id, "statusBarItem.errorBackground");
+});
+
+test("the quota picker offers a way to the settings", (t) => {
+  renderItem(t);
+  const { createUsageQuickPickItems } = require("../out/statusBar.js");
+  const snapshot = { planName: "Pro", entitlement: 300, unlimited: false, percentUsed: 50, resetDate: null, resetDateHasTime: false, capturedAt: new Date(0) };
+  const actions = createUsageQuickPickItems(snapshot, "Used").map((item) => item.action);
+  assert.deepEqual(actions, [undefined, "setRefreshInterval", "openSettings"]);
 });
 
 test("unlimited quota is never highlighted", (t) => {

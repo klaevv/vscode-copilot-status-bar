@@ -4,16 +4,18 @@ const { setImmediate } = require("node:timers/promises");
 const test = require("node:test");
 
 const CONTEXT_POLL_MS = 5000;
-const DEFAULT = { warning: 80, error: 90 };
+const DEFAULT = { yellow: 80, red: 90 };
 const EXTENSION_PATH = require.resolve("../out/extension.js");
 
-function loadExtension(t, { showContextUsage = true, extraSettings = {}, readContext, readQuota = () => new Promise(() => {}) }) {
+function loadExtension(t, { showContextUsage = true, extraSettings = {}, readContext, readQuota = () => new Promise(() => {}), pick = () => undefined } = {}) {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const updates = [];
+  const handlers = {};
+  const executed = [];
   const settings = { showContextUsage, ...extraSettings };
   let onConfigurationChange;
   const vscode = {
-    window: { createOutputChannel: () => ({}) },
+    window: { createOutputChannel: () => ({}), showQuickPick: async (items) => pick(items) },
     workspace: {
       getConfiguration: () => ({ get: (name, fallback) => (name in settings ? settings[name] : fallback) }),
       onDidChangeConfiguration: (listener) => {
@@ -21,7 +23,10 @@ function loadExtension(t, { showContextUsage = true, extraSettings = {}, readCon
         return {};
       },
     },
-    commands: { registerCommand: () => ({}) },
+    commands: {
+      registerCommand: (name, handler) => ((handlers[name] = handler), {}),
+      executeCommand: async (...args) => void executed.push(args),
+    },
     authentication: { onDidChangeSessions: () => ({}) },
   };
   const stubs = {
@@ -34,6 +39,7 @@ function loadExtension(t, { showContextUsage = true, extraSettings = {}, readCon
         update(state, _displayMode, usage, thresholds) { updates.push({ state, usage, thresholds }); }
         dispose() {}
       },
+      createUsageQuickPickItems: () => [{ label: "refresh", action: "setRefreshInterval" }, { label: "settings", action: "openSettings" }],
     },
   };
   delete require.cache[EXTENSION_PATH];
@@ -50,6 +56,8 @@ function loadExtension(t, { showContextUsage = true, extraSettings = {}, readCon
 
   return {
     updates,
+    handlers,
+    executed,
     activate: () => activate({ subscriptions: [] }),
     setShowContextUsage: (value) => {
       settings.showContextUsage = value;
@@ -180,15 +188,26 @@ test("changing a threshold setting re-renders with the new thresholds, and an un
   await setImmediate();
   assert.deepEqual(updates.at(-1).thresholds, DEFAULT);
 
-  setSetting("warningThresholdPercent", 40);
-  setSetting("errorThresholdPercent", 60);
-  assert.deepEqual(updates.at(-1).thresholds, { warning: 40, error: 60 });
+  setSetting("yellowThresholdPercent", 40);
+  setSetting("redThresholdPercent", 60);
+  assert.deepEqual(updates.at(-1).thresholds, { yellow: 40, red: 60 });
 
-  setSetting("warningThresholdPercent", 70);
+  setSetting("yellowThresholdPercent", 70);
   assert.deepEqual(updates.at(-1).thresholds, DEFAULT);
 });
 
 test("activation renders with the thresholds already configured", async (t) => {
+  const { updates, activate } = loadExtension(t, {
+    showContextUsage: false,
+    extraSettings: { yellowThresholdPercent: 40, redThresholdPercent: 60 },
+    readQuota: async () => ({ kind: "ok", snapshot: {} }),
+  });
+  activate();
+  await setImmediate();
+  assert.deepEqual(updates.at(-1).thresholds, { yellow: 40, red: 60 });
+});
+
+test("thresholds saved under the pre-rename setting names are ignored", async (t) => {
   const { updates, activate } = loadExtension(t, {
     showContextUsage: false,
     extraSettings: { warningThresholdPercent: 40, errorThresholdPercent: 60 },
@@ -196,5 +215,27 @@ test("activation renders with the thresholds already configured", async (t) => {
   });
   activate();
   await setImmediate();
-  assert.deepEqual(updates.at(-1).thresholds, { warning: 40, error: 60 });
+  assert.deepEqual(updates.at(-1).thresholds, DEFAULT);
+});
+
+const manifest = require("../package.json");
+const SETTINGS_ARGS = ["workbench.action.openSettings", `@ext:${manifest.publisher}.${manifest.name}`];
+
+test("the Open Settings command opens the settings filtered to this extension", async (t) => {
+  const { handlers, executed, activate } = loadExtension(t, { showContextUsage: false });
+  activate();
+  await handlers["copilotStatusBar.openSettings"]();
+  assert.deepEqual(executed, [SETTINGS_ARGS]);
+});
+
+test("choosing the settings entry in the quota picker opens the settings", async (t) => {
+  const { handlers, executed, activate } = loadExtension(t, {
+    showContextUsage: false,
+    readQuota: async () => ({ kind: "ok", snapshot: {} }),
+    pick: (items) => items.find((item) => item.action === "openSettings"),
+  });
+  activate();
+  await setImmediate();
+  await handlers["copilotStatusBar.showUsage"]();
+  assert.deepEqual(executed, [SETTINGS_ARGS]);
 });

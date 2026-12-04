@@ -42,8 +42,8 @@ function readDisplayMode(): DisplayMode {
 function readThresholds(): Thresholds {
   const c = vscode.workspace.getConfiguration("copilotStatusBar");
   return resolveThresholds(
-    c.get<unknown>("warningThresholdPercent", DEFAULT_THRESHOLDS.warning),
-    c.get<unknown>("errorThresholdPercent", DEFAULT_THRESHOLDS.error),
+    c.get<unknown>("yellowThresholdPercent", DEFAULT_THRESHOLDS.yellow),
+    c.get<unknown>("redThresholdPercent", DEFAULT_THRESHOLDS.red),
   );
 }
 
@@ -128,6 +128,13 @@ async function showUsage() {
   if (picked?.action === "setRefreshInterval") {
     await setRefreshInterval();
   }
+  if (picked?.action === "openSettings") {
+    await openSettings();
+  }
+}
+
+async function openSettings() {
+  await vscode.commands.executeCommand("workbench.action.openSettings", "@ext:Appforge.vscode-copilot-status-bar");
 }
 
 async function handleSignIn() {
@@ -185,6 +192,7 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand("copilotStatusBar.signIn", handleSignIn),
     vscode.commands.registerCommand("copilotStatusBar.showLog", () => output.show()),
     vscode.commands.registerCommand("copilotStatusBar.setRefreshInterval", setRefreshInterval),
+    vscode.commands.registerCommand("copilotStatusBar.openSettings", openSettings),
   );
 
   context.subscriptions.push(
@@ -200,8 +208,8 @@ export function activate(context: vscode.ExtensionContext) {
         tickCountdown();
       }
       if (
-        e.affectsConfiguration("copilotStatusBar.warningThresholdPercent") ||
-        e.affectsConfiguration("copilotStatusBar.errorThresholdPercent")
+        e.affectsConfiguration("copilotStatusBar.yellowThresholdPercent") ||
+        e.affectsConfiguration("copilotStatusBar.redThresholdPercent")
       ) {
         thresholds = readThresholds();
         tickCountdown();
