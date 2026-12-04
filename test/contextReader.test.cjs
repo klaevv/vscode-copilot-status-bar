@@ -672,15 +672,15 @@ test("a directory listing timeout still allows refreshing previously discovered 
       return listing.promise;
     },
   }, undefined, createSessionIO(100));
-  chat("chat", [{ promptTokens: 111, modelState: { completedAt: 1000 } }]);
+  chat("chat", [{ promptTokens: 111, modelState: { completedAt: 1000 } }], 1);
   assert.equal((await poll()).kind, "usage");
-  chat("chat", [{ promptTokens: 222, modelState: { completedAt: 2000 } }]);
+  chat("chat", [{ promptTokens: 222, modelState: { completedAt: 2000 } }], 2);
   stuck = true;
   const next = poll();
   await started.promise;
   t.mock.timers.tick(100);
   assert.deepEqual(await next, { kind: "incomplete", usage: { usedTokens: 222, at: 2000, source: "VS Code chat" } });
-  chat("chat", [{ promptTokens: 333, modelState: { completedAt: 3000 } }]);
+  chat("chat", [{ promptTokens: 333, modelState: { completedAt: 3000 } }], 3);
   assert.deepEqual(await poll(), { kind: "incomplete", usage: { usedTokens: 333, at: 3000, source: "VS Code chat" } });
   listing.resolve([]);
 });
