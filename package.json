@@ -142,7 +142,8 @@
     "check": "npm run lint && npm run coverage",
     "mutation": "stryker run",
     "vscode:prepublish": "node -e \"console.error('Build the package with npm run package, which strips context usage.'); process.exit(1)\"",
-    "package": "node scripts/package.cjs"
+    "package": "node scripts/package.cjs",
+    "install:local": "node scripts/installLocal.cjs"
   },
   "devDependencies": {
     "@stryker-mutator/core": "10.1.1",

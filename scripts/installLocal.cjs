@@ -1,0 +1,47 @@
+"use strict";
+
+const { execFileSync } = require("node:child_process");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+
+const DEFAULT_EDITOR_CLI = "code";
+const USAGE = "Usage: npm run install:local -- [--cli <editor command>]";
+
+function editorCli(argv, env) {
+  const joined = argv.find((arg) => arg.startsWith("--cli="));
+  const index = argv.indexOf("--cli");
+  const given = joined !== undefined || index >= 0;
+  const value = joined ? joined.slice("--cli=".length) : index >= 0 ? argv[index + 1] : env.EDITOR_CLI;
+  if (!given && value === undefined) return DEFAULT_EDITOR_CLI;
+  if (!value || value.startsWith("-")) throw new Error(USAGE);
+  return value;
+}
+
+function installArgs(vsix) {
+  return ["--install-extension", vsix, "--force"];
+}
+
+function main() {
+  const cli = editorCli(process.argv.slice(2), process.env);
+  const stage = fs.mkdtempSync(path.join(os.tmpdir(), "copilot-status-bar-install-"));
+  const vsix = path.join(stage, "local.vsix");
+  try {
+    execFileSync(process.execPath, [path.join(__dirname, "package.cjs"), "--out", vsix], { stdio: "inherit" });
+    execFileSync(cli, installArgs(vsix), { stdio: "inherit", shell: process.platform === "win32" });
+  } finally {
+    fs.rmSync(stage, { recursive: true, force: true });
+  }
+  console.log("Installed. Run 'Developer: Reload Window' in the editor so it loads this build.");
+}
+
+if (require.main === module) {
+  try {
+    main();
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : error);
+    process.exitCode = 1;
+  }
+}
+
+module.exports = { editorCli, installArgs };
