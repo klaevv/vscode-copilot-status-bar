@@ -118,6 +118,29 @@ test("a result that arrives after the setting is turned off is dropped", async (
   assert.ok(updates.every((update) => update.usage === null));
 });
 
+test("a read started before the setting was turned off and on again is dropped", async (t) => {
+  const reads = [];
+  const { updates, activate, setShowContextUsage } = loadExtension(t, {
+    readContext: (isCurrent) => new Promise((resolve) => {
+      reads.push({ isCurrent, settle: (usedTokens) => resolve({ kind: "usage", usage: { usedTokens } }) });
+    }),
+  });
+  activate();
+  const [staleRead] = reads;
+
+  setShowContextUsage(false);
+  setShowContextUsage(true);
+  staleRead.settle(1111);
+  await setImmediate();
+
+  assert.equal(staleRead.isCurrent(), false);
+  assert.deepEqual(updates, []);
+
+  reads.at(-1).settle(2222);
+  await setImmediate();
+  assert.equal(updates.at(-1).usage.usedTokens, 2222);
+});
+
 test("turning the setting back on resumes polling and shows the figure", async (t) => {
   let usedTokens = 1000;
   let reads = 0;
