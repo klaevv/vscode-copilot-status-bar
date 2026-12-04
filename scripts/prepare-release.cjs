@@ -59,8 +59,13 @@ function requireCommit(commit, base, tree) {
   }
 }
 
-function checkedRun(runs, head, branch, repo) {
-  return runs.find((run) => run.head_sha === head && run.head_branch === branch && run.head_repository?.full_name === repo);
+function checkedRun(runs, pull, base) {
+  return runs.find((run) =>
+    run.head_sha === pull.head.sha && run.head_branch === pull.head.ref &&
+    run.head_repository?.id === pull.head.repo.id &&
+    run.pull_requests?.some((pr) =>
+      pr.number === pull.number && pr.head.sha === pull.head.sha &&
+      pr.base.ref === "main" && pr.base.sha === base && pr.base.repo.id === pull.base.repo.id));
 }
 
 module.exports = { FILES, prepareRelease, nextVersion, requireCommit, checkedRun };

@@ -128,6 +128,7 @@ test("merging a pull request is denied", () => {
     "gh -R o/r pr merge 1",
     "gh --repo o/r pr merge 1",
     "gh api -X PUT repos/o/r/pulls/1/merge",
+    "gh api -X PUT repos/o/r/pulls/1/merge-async --input merge.json",
   ]);
 });
 

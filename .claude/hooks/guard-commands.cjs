@@ -306,7 +306,7 @@ function gh(words) {
   }
   const verb = method ?? (hasBody ? "POST" : "GET");
   if (verb === "GET") return undefined;
-  return /\/pulls\/\d+\/merge$/.test(endpoint ?? "") ? "merge" : "settings";
+  return /\/pulls\/\d+\/merge(?:-async(?:\/[a-f0-9-]+)?)?$/.test(endpoint ?? "") ? "merge" : "settings";
 }
 
 function classify(command, context, depth = 0) {

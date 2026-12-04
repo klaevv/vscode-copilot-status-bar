@@ -61,6 +61,8 @@ jobs:
     needs: prepare
     runs-on: ubuntu-latest
     timeout-minutes: 33
+    outputs:
+      ci_run_id: ${{ steps.ci.outputs.run_id }}
     env:
       GH_TOKEN: ${{ github.token }}
       PR_NUMBER: ${{ needs.prepare.outputs.number }}
@@ -72,7 +74,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
-      - name: Wait for release PR CI
+      - id: ci
+        name: Wait for release PR CI
         run: node scripts/run-release-preparation.cjs wait
 
   finalize:
@@ -84,6 +87,7 @@ jobs:
     env:
       PR_NUMBER: ${{ needs.prepare.outputs.number }}
       PR_HEAD: ${{ needs.prepare.outputs.head }}
+      CI_RUN_ID: ${{ needs.verify.outputs.ci_run_id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -58,6 +58,9 @@ const merged = "c".repeat(40);
 const tree = "d".repeat(40);
 const branch = `release/1.1.1-${base}`;
 const tag = "v1.1.1";
+const repository = { full_name: repo, id: 100 };
+const runId = 29;
+const asyncMergeId = "630b9d5e-3f2a-4f7e-8b0c-2d5f9a8c1e42";
 
 function scenario(t, phase, settings = {}) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "prepare-release-"));
@@ -73,8 +76,8 @@ function scenario(t, phase, settings = {}) {
   const pull = {
     number, state: "open", merged: false, merge_commit_sha: merged, html_url: "https://example.test/pr",
     user: { login: "release-app[bot]" },
-    head: { sha: head, repo: { full_name: repo }, ref: branch },
-    base: { ref: "main", repo: { full_name: repo } },
+    head: { sha: head, repo: repository, ref: branch },
+    base: { ref: "main", repo: repository },
     ...settings.pull,
   };
   const replies = {
@@ -82,13 +85,27 @@ function scenario(t, phase, settings = {}) {
     [`git/commits/${head}`]: settings.headCommit ?? expectedCommit,
     [`git/commits/${merged}`]: settings.mergeCommit ?? expectedCommit,
     [`pulls/${number}`]: pull,
-    [`pulls/${number}/merge-async`]: { status: "merged", details: { sha: merged } },
+    [`pulls/${number}/merge-async`]: settings.pendingMerge ? {
+      status: "pending", details: { uuid: asyncMergeId, expected_head_sha: head, merge_method: "squash", merge_action: "direct_merge" },
+    } : { status: "merged", details: { sha: merged } },
+    [`pulls/${number}/merge-async/${asyncMergeId}`]: { status: "merged", details: { sha: merged } },
+    [`actions/runs/${runId}`]: {
+      conclusion: "success", event: "pull_request", path: ".github/workflows/ci.yml", head_sha: head,
+      head_branch: branch, head_repository: repository, ...settings.recordedCi,
+    },
     [`git/matching-refs/heads/${branch}`]: [],
     [ref]: settings.tags ?? [],
     "actions/workflows/ci.yml/runs": { workflow_runs: [{
-      status: "completed", conclusion: "success", head_sha: head, head_branch: branch,
-      head_repository: { full_name: repo }, html_url: "https://example.test/ci", ...settings.ci,
+      id: runId, status: "completed", conclusion: "success", head_sha: head, head_branch: branch,
+      head_repository: repository, html_url: "https://example.test/ci",
+      pull_requests: [{ number, head: { sha: head }, base: { ref: "main", sha: base, repo: repository } }],
+      ...settings.ci,
     }] },
+    "releases/tags/v1.1.0": settings.previous ? {} : {
+      tag_name: "v1.1.0", draft: false, prerelease: false,
+      assets: ["vscode-copilot-status-bar-1.1.0.vsix", "vscode-copilot-status-bar-1.1.0.vsix.sha256"]
+        .map((name) => ({ name, state: "uploaded" })),
+    },
     "actions/workflows/release.yml/runs": { workflow_runs: [{
       conclusion: "success", ...settings.previous,
     }] },
@@ -98,13 +115,21 @@ function scenario(t, phase, settings = {}) {
   const stub = path.join(dir, "commands.cjs");
   writeFileSync(stub, `
 const fs = require("node:fs");
+require("node:timers/promises").setTimeout = async () => {};
 require("node:child_process").spawnSync = (program, args, options) => {
   let reply;
   let call;
   if (program === "gh") {
     const endpoint = args[3].slice(${prefix.length}).split("?")[0];
-    call = ["gh", endpoint, options.input && JSON.parse(options.input)];
-    reply = JSON.stringify(JSON.parse(fs.readFileSync("replies.json", "utf8"))[endpoint]);
+    call = ["gh", endpoint, options.input && JSON.parse(options.input), args[5]];
+    if (endpoint.endsWith("/merge-async") && args[5] !== "PUT") throw new Error("Merge API requires PUT");
+    const replies = JSON.parse(fs.readFileSync("replies.json", "utf8"));
+    const response = endpoint === "pulls" && args[5] === "POST" ? replies["pulls/17"] : replies[endpoint];
+    if (endpoint.endsWith("/merge-async") && response?.status === "pending") {
+      fs.appendFileSync("calls", JSON.stringify(call) + "\\n");
+      return { status: 1, stderr: "gh: HTTP 409\\n", stdout: JSON.stringify(response) };
+    }
+    reply = JSON.stringify(response);
   } else {
     call = [program, ...args];
     reply = { "rev-parse": "${base}", "write-tree": "${tree}" }[args[0]] ?? "";
@@ -119,13 +144,13 @@ require("node:child_process").spawnSync = (program, args, options) => {
       ...process.env, GITHUB_REPOSITORY: repo,
       GITHUB_REF: "refs/heads/main", GITHUB_RUN_ID: "23", GITHUB_OUTPUT: path.join(dir, "output"),
       GITHUB_STEP_SUMMARY: path.join(dir, "summary"), BASE_SHA: base, BUMP: "patch",
-      PR_NUMBER: String(number), PR_HEAD: head, GH_TOKEN: "mock", APP_SLUG: "release-app",
+      PR_NUMBER: String(number), PR_HEAD: head, CI_RUN_ID: String(runId), GH_TOKEN: "mock", APP_SLUG: "release-app",
     },
     encoding: "utf8",
     timeout: 5000,
   });
   const calls = readFileSync(logs, "utf8").trim().split("\n").map((line) => JSON.parse(line));
-  return { ...result, calls };
+  return { ...result, calls, output: result.status === 0 && phase === "wait" && readFileSync(path.join(dir, "output"), "utf8") };
 }
 
 test("a stale base or unfinished previous release stops a new preparation before writing refs", (t) => {
@@ -185,4 +210,40 @@ test("CI must report success for the release PR branch and SHA", (t) => {
   assert.equal(result.status, 1, result.stderr);
   assert.match(result.stderr, /CI must pass/);
   assert.ok(!result.calls.some(([, command]) => command.endsWith("/merge-async")));
+});
+
+test("verification records CI attached to the exact release PR and base", (t) => {
+  const result = scenario(t, "wait");
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.output, `run_id=${runId}\n`);
+});
+
+test("CI for another PR or a different main commit cannot authorize merging", (t) => {
+  for (const [number, sha] of [[18, base], [17, head]]) {
+    const ci = { pull_requests: [{ number, head: { sha: head }, base: { ref: "main", sha, repo: repository } }] };
+    const result = scenario(t, "tag", { ci });
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, /CI must pass/);
+    assert.ok(!result.calls.some(([, command]) => command.endsWith("/merge-async")));
+  }
+});
+
+test("a completed GitHub release allows preparation even after its workflow run expires", (t) => {
+  const result = scenario(t, "open");
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(result.calls.some(([, command, body, method]) => command === "pulls" && method === "POST" && body.base === "main"));
+  assert.ok(!result.calls.some(([, command]) => command === "actions/workflows/release.yml/runs"));
+});
+
+test("rerunning an outstanding merge request follows the conflict response to its result", (t) => {
+  const result = scenario(t, "tag", { pendingMerge: true });
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(result.calls.some(([, command]) => command.endsWith(asyncMergeId)));
+});
+
+test("an already merged PR cannot be tagged if recorded CI failed", (t) => {
+  const result = scenario(t, "tag", { pull: { merged: true, state: "closed" }, recordedCi: { conclusion: "failure" } });
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /Recorded release PR CI must still be successful/);
+  assert.ok(!result.calls.some(([, command]) => command === "push"));
 });

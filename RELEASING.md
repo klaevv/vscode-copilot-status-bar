@@ -1,7 +1,7 @@
 # Releasing
 
 Releases are built and published by [`.github/workflows/release.yml`](.github/workflows/release.yml)
-when the maintainer pushes a version tag. The package is built and checked
+when the maintainer or the configured release app pushes a version tag. The package is built and checked
 without credentials, attested, and published only after the maintainer
 approves the run in the protected `release` environment. Both stores take a
 short-lived OIDC credential from that workflow, so after the first release no
@@ -12,7 +12,8 @@ of what is trusted. `vsce publish --packagePath` uploads whatever it is given:
 publish only a `.vsix` that `npm run package` built and checked.
 
 Whoever can push a `v*.*.*` tag chooses the commit, and so the workflow file,
-that runs. The tag ruleset below is what stops anyone else; the build job's
+that runs. Keep creation limited to the maintainer and the configured release
+app. The build job's
 check that the tag is on `main` only catches mistakes.
 
 ## One-time setup
@@ -83,8 +84,9 @@ before starting the next version.
 
 ## Manual release
 
-1. In a pull request, set `version` in `package.json`, and move the
-   **Unreleased** entries in `CHANGELOG.md` under a `## <version>` heading,
+1. In a pull request, run `npm version <version> --no-git-tag-version --ignore-scripts`
+   to update the manifest and lockfile. Move the **Unreleased** entries in
+   `CHANGELOG.md` under a `## <version>` heading,
    leaving an empty **Unreleased** above it. Keep each
    `<!-- context-usage:start -->` and `<!-- context-usage:end -->` pair with
    the lines it wraps. Run `npm run check` and `npm run package`, then merge.

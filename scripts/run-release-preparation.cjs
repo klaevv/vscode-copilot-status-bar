@@ -7,23 +7,27 @@ const { setTimeout: delay } = require("node:timers/promises");
 const { FILES, prepareRelease, requireCommit, checkedRun } = require("./prepare-release.cjs");
 
 const repo = "klaevv/vscode-copilot-status-bar";
-const { READ_TOKEN: readToken, BASE_SHA: base, BUMP: bump, GH_TOKEN: token, APP_SLUG: app, PR_NUMBER: prNumber, PR_HEAD: prHead } = process.env;
+const { READ_TOKEN: readToken, BASE_SHA: base, BUMP: bump, GH_TOKEN: token, APP_SLUG: app, PR_NUMBER: prNumber, PR_HEAD: prHead, CI_RUN_ID: verifiedRun } = process.env;
 const endpoint = `repos/${repo}`;
 
 function command(program, args, options = {}) {
-  const { acceptConflict, ...spawnOptions } = options;
+  const { acceptStatus, ...spawnOptions } = options;
   const result = spawnSync(program, args, { encoding: "utf8", maxBuffer: 8 * 1024 * 1024, timeout: 60_000, ...spawnOptions });
   if (result.error) throw result.error;
-  if (result.status !== 0 && !acceptConflict?.test(result.stderr)) {
+  if (result.status !== 0 && !acceptStatus?.test(result.stderr)) {
     throw new Error(result.stderr.trim() || `${program} exited with status ${result.status}`);
   }
   return result.stdout.trim();
 }
 
 const git = (...args) => command("git", args);
-const api = (path, body, auth = token, acceptConflict) => JSON.parse(command("gh", [
-  "api", "-H", "X-GitHub-Api-Version: 2026-03-10", `${endpoint}/${path}`, ...(body ? ["--input", "-"] : []),
-], { input: body && JSON.stringify(body), env: { ...process.env, GH_TOKEN: auth }, acceptConflict }));
+function api(path, { method = "GET", body, auth = token, acceptStatus } = {}) {
+  const args = ["api", "-H", "X-GitHub-Api-Version: 2026-03-10", `${endpoint}/${path}`, "--method", method];
+  if (body) args.push("-H", "Content-Type: application/json", "--input", "-");
+  return JSON.parse(command("gh", args, {
+    input: body && JSON.stringify(body), env: { ...process.env, GH_TOKEN: auth }, acceptStatus,
+  }));
+}
 const commit = (sha) => api(`git/commits/${sha}`);
 const main = () => api("git/ref/heads/main").object.sha;
 
@@ -69,10 +73,15 @@ function assertAppPull(pull, release) {
 
 function ensurePreviousRelease(current) {
   const query = new URLSearchParams({ event: "push", branch: `v${current}`, per_page: "1" });
-  const result = api(`actions/workflows/release.yml/runs?${query}`, undefined, readToken ?? token).workflow_runs[0];
-  if (result?.conclusion !== "success") {
-    throw new Error(`Complete the release of v${current} before starting a new one. ${result?.html_url ?? "Check the Release workflow and tag."}`);
-  }
+  const auth = readToken ?? token;
+  const tag = `v${current}`;
+  const release = api(`releases/tags/${tag}`, { auth, acceptStatus: /(?:\(HTTP 404\)|^gh: HTTP 404)\s*$/m });
+  const packageName = `vscode-copilot-status-bar-${current}.vsix`;
+  if (release.tag_name === tag && !release.draft && !release.prerelease &&
+      [packageName, `${packageName}.sha256`].every((name) =>
+        release.assets?.some((asset) => asset.name === name && asset.state === "uploaded"))) return;
+  const result = api(`actions/workflows/release.yml/runs?${query}`, { auth }).workflow_runs[0];
+  throw new Error(`Complete the release of ${tag} before starting a new one. ${result?.html_url ?? "Check the Release workflow and tag."}`);
 }
 
 function openPull(release) {
@@ -99,7 +108,9 @@ function openPull(release) {
       "The preparation workflow requires CI and verifies the exact release tree before merging.",
       `[Preparation run](https://github.com/${repo}/actions/runs/${process.env.GITHUB_RUN_ID})`,
     ].join("\n");
-    pull = api("pulls", { title: `Release v${release.version}`, head: release.branch, base: "main", body });
+    pull = api("pulls", {
+      method: "POST", body: { title: `Release v${release.version}`, head: release.branch, base: "main", body },
+    });
   }
   pull = api(`pulls/${pull.number}`);
   assertAppPull(pull, release);
@@ -118,22 +129,26 @@ function readExpectedPull() {
 
 function ciRun(pull) {
   const query = new URLSearchParams({ head_sha: prHead, event: "pull_request", per_page: "20" });
-  const runs = api(`actions/workflows/ci.yml/runs?${query}`, undefined, readToken ?? token).workflow_runs;
-  return checkedRun(runs, prHead, pull.head.ref, repo);
+  const runs = api(`actions/workflows/ci.yml/runs?${query}`, { auth: readToken ?? token }).workflow_runs;
+  return checkedRun(runs, pull, base);
 }
 
 async function waitForChecks() {
   for (let attempt = 0; attempt < 120; attempt++) {
     const pull = readExpectedPull();
-    if (pull.merged) return;
-    assert.equal(pull.state, "open", "The release PR was closed");
-    assertMain();
+    if (!pull.merged) {
+      assert.equal(pull.state, "open", "The release PR was closed");
+      assertMain();
+    }
     const run = ciRun(pull);
     if (run?.status === "completed") {
       assert.equal(run.conclusion, "success", `Release PR CI failed: ${run.html_url}`);
+      assert.match(String(run.id), /^\d+$/);
+      appendFileSync(process.env.GITHUB_OUTPUT, `run_id=${run.id}\n`);
       console.log(run.html_url);
       return;
     }
+    assert.ok(!pull.merged, "No CI run can be verified for the merged PR. Rerun the failed finalization job or use the manual release procedure.");
     await delay(15_000);
   }
   throw new Error("Timed out waiting for release PR CI. Re-run the failed job after CI completes.");
@@ -142,14 +157,18 @@ async function waitForChecks() {
 async function mergePull(pull, version) {
   assertMain();
   const run = ciRun(pull);
-  assert.equal(run?.conclusion, "success", "CI must pass for the verified release PR head");
+  assert.ok(run?.conclusion === "success" && String(run.id) === verifiedRun, "CI must pass for the verified release PR and base");
   let result = api(`pulls/${pull.number}/merge-async`, {
-    sha: prHead,
-    merge_method: "squash",
-    merge_action: "direct_merge",
-    bypass_rules: true,
-    commit_title: `Release v${version} (#${pull.number})`,
-  }, token, /\(HTTP 409\)/);
+    method: "PUT",
+    acceptStatus: /(?:\(HTTP 409\)|^gh: HTTP 409)\s*$/m,
+    body: {
+      sha: prHead,
+      merge_method: "squash",
+      merge_action: "direct_merge",
+      bypass_rules: true,
+      commit_title: `Release v${version} (#${pull.number})`,
+    },
+  });
   for (let attempt = 0; result.status === "pending" && attempt < 24; attempt++) {
     const { uuid, expected_head_sha: expectedHead, merge_method: method, merge_action: action } = result.details;
     assert.match(uuid, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
@@ -164,6 +183,7 @@ async function mergePull(pull, version) {
 }
 
 async function tagRelease(release) {
+  assert.match(verifiedRun, /^\d+$/, "The verification job must identify the successful release PR CI run");
   const pull = readExpectedPull();
   assertAppPull(pull, release);
   const tag = `v${release.version}`;
@@ -176,6 +196,10 @@ async function tagRelease(release) {
     const target = existing.object.type === "tag" ? api(`git/tags/${existing.object.sha}`).object : existing.object;
     assert.equal(target.sha, sha, "Existing release tag targets another commit");
   } else {
+    const run = api(`actions/runs/${verifiedRun}`, { auth: readToken ?? token });
+    assert.ok(run.conclusion === "success" && run.event === "pull_request" && run.path === ".github/workflows/ci.yml" &&
+      run.head_sha === prHead && run.head_branch === release.branch && run.head_repository?.full_name === repo,
+    "Recorded release PR CI must still be successful before tagging");
     git("fetch", "--no-tags", "origin", "refs/heads/main");
     git("merge-base", "--is-ancestor", sha, "FETCH_HEAD");
     git("-c", "user.name=Release automation", "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com",
