@@ -59,13 +59,9 @@ function requireCommit(commit, base, tree) {
   }
 }
 
-function checkedRun(runs, pull, base) {
-  return runs.find((run) =>
-    run.head_sha === pull.head.sha && run.head_branch === pull.head.ref &&
-    run.head_repository?.id === pull.head.repo.id &&
-    run.pull_requests?.some((pr) =>
-      pr.number === pull.number && pr.head.sha === pull.head.sha &&
-      pr.base.ref === "main" && pr.base.sha === base && pr.base.repo.id === pull.base.repo.id));
+function checksReleaseHead(run, head) {
+  return run.event === "push" && run.path === ".github/workflows/ci.yml" &&
+    run.head_sha === head.sha && run.head_branch === head.ref && run.head_repository?.id === head.repo.id;
 }
 
-module.exports = { FILES, prepareRelease, nextVersion, requireCommit, checkedRun };
+module.exports = { FILES, prepareRelease, nextVersion, requireCommit, checksReleaseHead };

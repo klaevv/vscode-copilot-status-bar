@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
 const { appendFileSync, readFileSync, writeFileSync } = require("node:fs");
 const { setTimeout: delay } = require("node:timers/promises");
-const { FILES, prepareRelease, requireCommit, checkedRun } = require("./prepare-release.cjs");
+const { FILES, prepareRelease, requireCommit, checksReleaseHead } = require("./prepare-release.cjs");
 
 const repo = "klaevv/vscode-copilot-status-bar";
 const { READ_TOKEN: readToken, BASE_SHA: base, BUMP: bump, GH_TOKEN: token, APP_SLUG: app, PR_NUMBER: prNumber, PR_HEAD: prHead, CI_RUN_ID: verifiedRun } = process.env;
@@ -50,7 +50,7 @@ function candidate() {
   const release = prepareRelease(Object.fromEntries(FILES.map((file) => [file, readFileSync(file, "utf8")])), bump);
   for (const [file, content] of Object.entries(release.files)) writeFileSync(file, content);
   git("add", "--", ...FILES);
-  return { ...release, tree: git("write-tree"), branch: `release/${release.version}-${base}` };
+  return { ...release, tree: git("write-tree"), branch: `release/automation/${release.version}-${base}` };
 }
 
 function findRef(ref) {
@@ -128,9 +128,9 @@ function readExpectedPull() {
 }
 
 function ciRun(pull) {
-  const query = new URLSearchParams({ head_sha: prHead, event: "pull_request", per_page: "20" });
+  const query = new URLSearchParams({ head_sha: prHead, branch: pull.head.ref, event: "push", per_page: "20" });
   const runs = api(`actions/workflows/ci.yml/runs?${query}`, { auth: readToken ?? token }).workflow_runs;
-  return checkedRun(runs, pull, base);
+  return runs.find((run) => checksReleaseHead(run, pull.head));
 }
 
 async function waitForChecks() {
@@ -148,7 +148,7 @@ async function waitForChecks() {
       console.log(run.html_url);
       return;
     }
-    assert.ok(!pull.merged, "No CI run can be verified for the merged PR. Rerun the failed finalization job or use the manual release procedure.");
+    assert.ok(!pull.merged, "No CI run can be verified for the merged release commit. Rerun the failed finalization job or use the manual release procedure.");
     await delay(15_000);
   }
   throw new Error("Timed out waiting for release PR CI. Re-run the failed job after CI completes.");
@@ -157,7 +157,7 @@ async function waitForChecks() {
 async function mergePull(pull, version) {
   assertMain();
   const run = ciRun(pull);
-  assert.ok(run?.conclusion === "success" && String(run.id) === verifiedRun, "CI must pass for the verified release PR and base");
+  assert.ok(run?.conclusion === "success" && String(run.id) === verifiedRun, "CI must pass for the verified release commit");
   let result = api(`pulls/${pull.number}/merge-async`, {
     method: "PUT",
     acceptStatus: /(?:\(HTTP 409\)|^gh: HTTP 409)\s*$/m,
@@ -197,9 +197,8 @@ async function tagRelease(release) {
     assert.equal(target.sha, sha, "Existing release tag targets another commit");
   } else {
     const run = api(`actions/runs/${verifiedRun}`, { auth: readToken ?? token });
-    assert.ok(run.conclusion === "success" && run.event === "pull_request" && run.path === ".github/workflows/ci.yml" &&
-      run.head_sha === prHead && run.head_branch === release.branch && run.head_repository?.full_name === repo,
-    "Recorded release PR CI must still be successful before tagging");
+    assert.ok(run.conclusion === "success" && checksReleaseHead(run, pull.head),
+      "Recorded release CI must still be successful before tagging");
     git("fetch", "--no-tags", "origin", "refs/heads/main");
     git("merge-base", "--is-ancestor", sha, "FETCH_HEAD");
     git("-c", "user.name=Release automation", "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com",

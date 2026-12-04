@@ -75,7 +75,7 @@ jobs:
         with:
           node-version-file: .nvmrc
       - id: ci
-        name: Wait for release PR CI
+        name: Wait for CI on the release commit
         run: node scripts/run-release-preparation.cjs wait
 
   finalize:

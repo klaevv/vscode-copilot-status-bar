@@ -68,8 +68,10 @@ The maintainer configures this after the preparation workflow is on `main`.
 ## Release from chat
 
 Ask for `release next patch`, `release next minor`, or `release next major`.
-The preparation workflow opens the version-bump PR, waits for PR CI, then
-merges and tags the verified commit. When the release run requests review,
+The preparation workflow opens the version-bump PR and waits for CI from
+the push of its exact release commit. The commit contains the generated
+metadata changes on top of the selected `main` base. Preparation then
+merges the PR and tags the verified squash commit. When the release run requests review,
 check the tag and commit, then select **Review deployments** and
 **Approve and deploy**. The release workflow publishes to both registries
 and creates the GitHub release.

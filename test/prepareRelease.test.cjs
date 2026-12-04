@@ -56,7 +56,7 @@ const base = "a".repeat(40);
 const head = "b".repeat(40);
 const merged = "c".repeat(40);
 const tree = "d".repeat(40);
-const branch = `release/1.1.1-${base}`;
+const branch = `release/automation/1.1.1-${base}`;
 const tag = "v1.1.1";
 const repository = { full_name: repo, id: 100 };
 const runId = 29;
@@ -90,15 +90,14 @@ function scenario(t, phase, settings = {}) {
     } : { status: "merged", details: { sha: merged } },
     [`pulls/${number}/merge-async/${asyncMergeId}`]: { status: "merged", details: { sha: merged } },
     [`actions/runs/${runId}`]: {
-      conclusion: "success", event: "pull_request", path: ".github/workflows/ci.yml", head_sha: head,
+      conclusion: "success", event: "push", path: ".github/workflows/ci.yml", head_sha: head,
       head_branch: branch, head_repository: repository, ...settings.recordedCi,
     },
     [`git/matching-refs/heads/${branch}`]: [],
     [ref]: settings.tags ?? [],
     "actions/workflows/ci.yml/runs": { workflow_runs: [{
       id: runId, status: "completed", conclusion: "success", head_sha: head, head_branch: branch,
-      head_repository: repository, html_url: "https://example.test/ci",
-      pull_requests: [{ number, head: { sha: head }, base: { ref: "main", sha: base, repo: repository } }],
+      event: "push", path: ".github/workflows/ci.yml", head_repository: repository, html_url: "https://example.test/ci",
       ...settings.ci,
     }] },
     "releases/tags/v1.1.0": settings.previous ? {} : {
@@ -212,15 +211,14 @@ test("CI must report success for the release PR branch and SHA", (t) => {
   assert.ok(!result.calls.some(([, command]) => command.endsWith("/merge-async")));
 });
 
-test("verification records CI attached to the exact release PR and base", (t) => {
+test("verification records push CI attached to the exact release commit", (t) => {
   const result = scenario(t, "wait");
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.output, `run_id=${runId}\n`);
 });
 
-test("CI for another PR or a different main commit cannot authorize merging", (t) => {
-  for (const [number, sha] of [[18, base], [17, head]]) {
-    const ci = { pull_requests: [{ number, head: { sha: head }, base: { ref: "main", sha, repo: repository } }] };
+test("a pull request run or a different release branch cannot authorize merging", (t) => {
+  for (const ci of [{ event: "pull_request" }, { head_branch: "release/automation/other" }]) {
     const result = scenario(t, "tag", { ci });
     assert.equal(result.status, 1, result.stderr);
     assert.match(result.stderr, /CI must pass/);
@@ -244,6 +242,6 @@ test("rerunning an outstanding merge request follows the conflict response to it
 test("an already merged PR cannot be tagged if recorded CI failed", (t) => {
   const result = scenario(t, "tag", { pull: { merged: true, state: "closed" }, recordedCi: { conclusion: "failure" } });
   assert.equal(result.status, 1, result.stderr);
-  assert.match(result.stderr, /Recorded release PR CI must still be successful/);
+  assert.match(result.stderr, /Recorded release CI must still be successful/);
   assert.ok(!result.calls.some(([, command]) => command === "push"));
 });
