@@ -230,3 +230,11 @@ test("the release workflow rejects a key that is not PEM before minting the app 
   assert.ok(check >= 0);
   assert.ok(check < source.indexOf("create-github-app-token"));
 });
+
+test("a release dry run opens no PR and skips verify and finalize", () => {
+  const source = workflows.find(([name]) => name === "prepare-release.yml")[1];
+  const [prepare, rest] = source.split(/\n  verify:\n/);
+  const [verify, finalize] = rest.split(/\n  finalize:\n/);
+  const open = prepare.slice(prepare.indexOf("id: open"));
+  for (const section of [open, verify, finalize.split("\n    steps:")[0]]) assert.match(section, /!inputs\.dry_run/);
+});
