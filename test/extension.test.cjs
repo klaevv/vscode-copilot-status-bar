@@ -440,6 +440,21 @@ test("reactivation starts with fresh state and discards prior quota and context 
   assert.deepEqual(channels.map((channel) => channel.show.mock.callCount()), [0, 1]);
 });
 
+test("reactivation with context usage off keeps the status bar hidden until the first quota refresh settles", async (t) => {
+  const readQuota = t.mock.fn(() => new Promise(() => {}));
+  readQuota.mock.mockImplementationOnce(async () => ({ kind: "ok", snapshot: {} }));
+  const { activate, deactivate, updates } = loadExtension(t, { showContextUsage: false, readQuota });
+  activate();
+  await setImmediate();
+  assert.equal(updates.length, 1);
+
+  deactivate();
+  activate();
+  await setImmediate();
+
+  assert.equal(updates.length, 1);
+});
+
 test("countdown ticks use the display mode without fetching, and interval changes replace both timers", async (t) => {
   const readQuota = t.mock.fn(async () => ({ kind: "ok", snapshot: {} }));
   const readContext = t.mock.fn(async () => ({ kind: "usage", usage: { usedTokens: 400 } }));
