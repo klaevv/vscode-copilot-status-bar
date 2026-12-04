@@ -130,8 +130,8 @@ function chatUsage(state: JsonObject | null): ContextUsage | null {
     const usedTokens =
       count(child(reported, "currentTokens")) ??
       (promptTokens === undefined ? undefined : promptTokens + outputTokens);
-    const placeholderBeforeReply = !usedTokens;
-    if (placeholderBeforeReply) continue;
+    const noTokensReportedYet = !usedTokens;
+    if (noTokensReportedYet) continue;
 
     const at = count(child(child(request, "modelState"), "completedAt")) ?? count(child(request, "timestamp"));
     return { usedTokens, ...(at === undefined ? {} : { at }) };

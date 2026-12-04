@@ -2,7 +2,17 @@ import * as os from "node:os";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { contextSources, Source } from "./contextSources";
-import { KnownLog, latestUsage, localFolderKey, logsToStat, recentLogs } from "./contextSelection";
+import {
+  KnownLog,
+  latestUsage,
+  localFolderKey,
+  logsToStat,
+  NOT_A_SESSION,
+  NOT_CLASSIFIED_YET,
+  recentLogs,
+  sameFolder,
+  THIS_WINDOW,
+} from "./contextSelection";
 import { LogFiles, nodeFiles, openSessionRoot, SessionRoot, UnverifiedLog } from "./logFiles";
 import {
   ChangedLog,
@@ -12,10 +22,10 @@ import {
   needsClassifying,
   OverBudget,
   ReadBytes,
-  readResumeEdge,
+  readRewriteCheck,
   Resume,
 } from "./sessionLog";
-import { ContextUsage } from "./types";
+import { ContextPoll, ContextUsage } from "./types";
 
 const SESSIONS_PER_SOURCE = 3;
 const RECENT_LOGS_BETWEEN_FULL_SCANS = 2 * SESSIONS_PER_SOURCE;
@@ -90,10 +100,10 @@ export function createContextReader(
   // The desktop extension host also exposes local profile storage as vscode-userdata.
   const isLocalStorage = storage.scheme === "file" ||
     (storage.scheme === "vscode-userdata" && storage.authority === "" && path.isAbsolute(storage.fsPath));
-  const localWindowChatDir = isLocalStorage
+  const windowSessionRoot = isLocalStorage
     ? path.join(path.dirname(storage.fsPath), context.storageUri ? "chatSessions" : "emptyWindowChatSessions")
     : undefined;
-  const sources: SourceState[] = contextSources(os.homedir(), localWindowChatDir)
+  const sources: SourceState[] = contextSources(os.homedir(), windowSessionRoot)
     .map((source) => ({ source, entries: new Map<string, Entry>() }));
   let tails = new Map<string, Tail>();
   let polls = 0;
@@ -145,7 +155,7 @@ export function createContextReader(
       }
     }
     for (const file of listed) {
-      if (!entries.has(file)) entries.set(file, { file, folder: source.classify ? undefined : true });
+      if (!entries.has(file)) entries.set(file, { file, folder: source.classify ? undefined : THIS_WINDOW });
     }
 
     const due = [...entries.values()].filter((entry) => (entry.retryAt ?? 0) <= poll);
@@ -172,7 +182,7 @@ export function createContextReader(
         const previousFolder = entry.folder;
         try {
           if (stat.size > source.maxBytes) {
-            entry.folder = false;
+            entry.folder = NOT_A_SESSION;
           } else {
             entry.folder = await root.readVersion(file, stat, (read) => classifyPrefix(metered(read), stat.size, classifier));
           }
@@ -187,9 +197,9 @@ export function createContextReader(
             changed = true;
             continue;
           }
-          entry.folder = null;
+          entry.folder = NOT_CLASSIFIED_YET;
         }
-        if (entry.folder !== previousFolder) tails.delete(file);
+        if (!sameFolder(entry.folder, previousFolder)) tails.delete(file);
         entry.classifiedAt = stat;
       }
     }
@@ -212,17 +222,17 @@ export function createContextReader(
     try {
       return await root.readVersion(file, stat, async (unmetered) => {
         const read = metered(unmetered);
-        let edge: Buffer | undefined;
+        let rewriteCheck: Buffer | undefined;
         const grown = previous && (previous.stoppedAtBudget ? stat.size >= previous.stat.size : stat.size > previous.stat.size);
         if (previous?.resume?.offset && grown && stat.identity === previous.stat.identity) {
-          edge = await readResumeEdge(read, previous.resume);
-          if (edge) {
+          rewriteCheck = await readRewriteCheck(read, previous.resume);
+          if (rewriteCheck) {
             resume = previous.resume;
             // A failed feed can leave the parser half-updated.
             tails.delete(file);
           }
         }
-        return { stat, usage: await feedLog(read, stat.size, resume, source.maxLineBytes, guard, edge), resume };
+        return { stat, usage: await feedLog(read, stat.size, resume, source.maxLineBytes, guard, rewriteCheck), resume };
       });
     } catch (error) {
       if (error instanceof OverBudget) {
@@ -238,14 +248,13 @@ export function createContextReader(
     }
   }
 
-  // null: no session reports usage. undefined: the poll failed or stopped; keep the last figure.
-  return async function readContextUsage(isActive: () => boolean): Promise<ContextUsage | null | undefined> {
+  return async function readContextUsage(isActive: () => boolean): Promise<ContextPoll> {
     const guard = () => {
       if (!isActive()) throw new PollSuperseded();
     };
     try {
       guard();
-      if (!files.available()) return null;
+      if (!files.available()) return { kind: "usage", usage: null };
       const { paths: workspaceFolders, keys: folders } = await localWorkspaceFolders(guard);
       const folderList = [...folders].sort().join("\n");
       const poll = polls++;
@@ -294,9 +303,9 @@ export function createContextReader(
         }
       }
       tails = nextTails;
-      return isActive() && !incomplete ? latestUsage(results) : undefined;
+      return isActive() && !incomplete ? { kind: "usage", usage: latestUsage(results) } : { kind: "incomplete" };
     } catch {
-      return undefined;
+      return { kind: "incomplete" };
     }
   };
 }

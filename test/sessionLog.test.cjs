@@ -5,7 +5,7 @@ const {
   classifyPrefix,
   feedLog,
   needsClassifying,
-  readResumeEdge,
+  readRewriteCheck,
 } = require("../out/sessionLog.js");
 
 function memoryReader(text) {
@@ -33,7 +33,7 @@ test("only complete lines are fed, and an incomplete last line is left for the n
   await feedLog(read, bytes.length, resume, 1024, () => {});
   assert.deepEqual(pieces, ['{"a":1}\n{"b":2}\n']);
   assert.equal(resume.offset, 16);
-  assert.ok(await readResumeEdge(read, resume));
+  assert.ok(await readRewriteCheck(read, resume));
 });
 
 test("a line over the limit is skipped and the lines after it are still fed", async () => {
@@ -64,8 +64,8 @@ test("a rewrite before the resume offset is noticed", async () => {
   const before = memoryReader('{"a":1}\n');
   const resume = fresh(recorder().parser);
   await feedLog(before.read, before.bytes.length, resume, 1024, () => {});
-  assert.equal(await readResumeEdge(memoryReader('{"a":9}\n{"b":2}\n').read, resume), undefined);
-  assert.deepEqual(await readResumeEdge(memoryReader('{"a":1}\n{"b":2}\n').read, resume), before.bytes);
+  assert.equal(await readRewriteCheck(memoryReader('{"a":9}\n{"b":2}\n').read, resume), undefined);
+  assert.deepEqual(await readRewriteCheck(memoryReader('{"a":1}\n{"b":2}\n').read, resume), before.bytes);
 });
 
 test("resume state keeps a digest and checks the full boundary after a short append", async () => {
@@ -75,36 +75,38 @@ test("resume state keeps a digest and checks the full boundary after a short app
   await feedLog(before.read, before.bytes.length, resume, 1024, () => {});
 
   const after = memoryReader(original + "\n");
-  const edge = await readResumeEdge(after.read, resume);
-  await feedLog(after.read, after.bytes.length, resume, 1024, () => {}, edge);
-  assert.equal(resume.edge.length, 64);
-  assert.match(resume.edge.digest, /^[0-9a-f]{64}$/);
-  assert.deepEqual(Object.keys(resume.edge).sort(), ["digest", "length"]);
+  const rewriteCheck = await readRewriteCheck(after.read, resume);
+  await feedLog(after.read, after.bytes.length, resume, 1024, () => {}, rewriteCheck);
+  assert.equal(resume.rewriteCheck.length, 64);
+  assert.match(resume.rewriteCheck.digest, /^[0-9a-f]{64}$/);
+  assert.deepEqual(Object.keys(resume.rewriteCheck).sort(), ["digest", "length"]);
   const rewritten = memoryReader(original.slice(0, -20) + "y" + original.slice(-19) + "\n");
-  assert.equal(await readResumeEdge(rewritten.read, resume), undefined);
+  assert.equal(await readRewriteCheck(rewritten.read, resume), undefined);
 });
 
 test("classification reads a prefix and stops at the last complete line", async () => {
   const { bytes, read, reads } = memoryReader(`first\n${"y".repeat(20 * 1024)}`);
   const seen = [];
   const folder = process.platform === "win32" ? "c:\\work\\app" : "/work/app";
-  assert.equal(await classifyPrefix(read, bytes.length, (prefix) => (seen.push(prefix), folder)), folder);
+  assert.deepEqual(await classifyPrefix(read, bytes.length, (prefix) => (seen.push(prefix), folder)), { kind: "startedIn", key: folder });
   assert.deepEqual(seen, ["first\n"]);
   assert.ok(reads.every(({ start, length }) => start + length <= 16 * 1024));
 });
 
 test("a working directory that is not a plain absolute path excludes the log", async () => {
   const { bytes, read } = memoryReader("first\n");
-  assert.equal(await classifyPrefix(read, bytes.length, () => "../elsewhere"), false);
-  assert.equal(await classifyPrefix(read, bytes.length, () => null), null);
+  assert.deepEqual(await classifyPrefix(read, bytes.length, () => "../elsewhere"), { kind: "notASession" });
+  assert.deepEqual(await classifyPrefix(read, bytes.length, () => null), { kind: "notClassifiedYet" });
 });
 
 test("a classification holds while the same file only grows", () => {
   const at = stat(100);
-  assert.equal(needsClassifying("/work/app", at, stat(200)), false);
-  assert.equal(needsClassifying("/work/app", at, stat(50)), true);
-  assert.equal(needsClassifying("/work/app", at, stat(200, "1:2")), true);
+  const app = { kind: "startedIn", key: "/work/app" };
+  const unknown = { kind: "notClassifiedYet" };
+  assert.equal(needsClassifying(app, at, stat(200)), false);
+  assert.equal(needsClassifying(app, at, stat(50)), true);
+  assert.equal(needsClassifying(app, at, stat(200, "1:2")), true);
   assert.equal(needsClassifying(undefined, at, stat(100)), true);
-  assert.equal(needsClassifying(null, at, stat(200)), true);
-  assert.equal(needsClassifying(null, at, at), false);
+  assert.equal(needsClassifying(unknown, at, stat(200)), true);
+  assert.equal(needsClassifying(unknown, at, at), false);
 });

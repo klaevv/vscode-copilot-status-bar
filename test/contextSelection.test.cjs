@@ -19,12 +19,12 @@ test("localFolderKey accepts only drive-rooted Windows paths and excludes parent
 const folders = new Set(["/work/app"]);
 const logs = [
   { file: "new", folder: undefined },
-  { file: "unsettled", folder: null, mtime: 1 },
-  { file: "other-client", folder: false, mtime: 9 },
-  { file: "elsewhere", folder: "/work/other", mtime: 9 },
-  { file: "window", folder: true, mtime: 1 },
-  { file: "mine-old", folder: "/work/app", mtime: 2 },
-  { file: "mine-new", folder: "/work/app", mtime: 8 },
+  { file: "unsettled", folder: { kind: "notClassifiedYet" }, mtime: 1 },
+  { file: "other-client", folder: { kind: "notASession" }, mtime: 9 },
+  { file: "elsewhere", folder: { kind: "startedIn", key: "/work/other" }, mtime: 9 },
+  { file: "window", folder: { kind: "thisWindow" }, mtime: 1 },
+  { file: "mine-old", folder: { kind: "startedIn", key: "/work/app" }, mtime: 2 },
+  { file: "mine-new", folder: { kind: "startedIn", key: "/work/app" }, mtime: 8 },
 ];
 
 test("logsToStat checks excluded and older logs on full scans", () => {

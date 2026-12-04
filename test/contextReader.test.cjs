@@ -46,7 +46,7 @@ const files = {
     stats.push(file);
     return logStat(file, fs.statSync(file, { bigint: true }));
   },
-  open: async (root, file) => {
+  openIfVerified: async (root, file) => {
     assert.ok(file.startsWith(root + path.sep));
     beforeOpen(file);
     const fd = fs.openSync(file, "r");
@@ -111,8 +111,8 @@ function setup(t, injectedFiles = files, readBudgetBytes) {
     copilotLog,
     usageRecord,
     read: async (isActive = () => true) => {
-      const usage = await read(isActive);
-      return usage === undefined ? undefined : usage?.usedTokens ?? null;
+      const poll = await read(isActive);
+      return poll.kind === "incomplete" ? undefined : poll.usage?.usedTokens ?? null;
     },
     chat: (name, requests, mtime) =>
       write(path.join(storage, "chatSessions", `${name}.jsonl`), [{ kind: 0, v: { requests } }], mtime),
@@ -253,7 +253,7 @@ test("empty windows read chat logs from desktop user-data storage", async (t) =>
   };
   const read = createContextReader({ globalStorageUri }, files);
 
-  assert.deepEqual(await read(() => true), { usedTokens: 111 });
+  assert.deepEqual(await read(() => true), { kind: "usage", usage: { usedTokens: 111 } });
 });
 
 test("a session file or parent symlink cannot lead outside the session root", { skip: process.platform === "win32" }, async (t) => {
@@ -312,7 +312,7 @@ test("a growing log is read from where the last poll stopped", async (t) => {
   fs.appendFileSync(copilotLog("a"), lines([usageRecord(222, 2)]) + '{"type":"session.usage_rec');
   assert.equal(await read(), 222);
   assert.deepEqual(readsOf(copilotLog("a")).map((r) => r.start), [before - 64, before],
-    "read the saved edge and the appended bytes, without classifying the log again");
+    "read the saved rewrite check and the appended bytes, without classifying the log again");
 });
 
 test("a log rewritten in place is read again from the start", async (t) => {
@@ -322,7 +322,7 @@ test("a log rewritten in place is read again from the start", async (t) => {
   copilot("a", workspace, 9_999_999, 2); // same layout, larger and different bytes
   fs.appendFileSync(copilotLog("a"), "\n");
   reads = [];
-  assert.equal(await read(), 9_999_999, "the edge no longer matches, so the log is read from the start");
+  assert.equal(await read(), 9_999_999, "the rewrite check no longer matches, so the log is read from the start");
   assert.ok(readsOf(copilotLog("a")).some((r) => r.start === 0));
 });
 
@@ -662,7 +662,7 @@ test("a FIFO planted in a session root does not block the open", { skip: !["darw
     const [adapter, root, fifo] = process.argv.slice(1);
     const { nodeFiles } = require(adapter);
 
-    nodeFiles.open(root, fifo).then(async (handle) => {
+    nodeFiles.openIfVerified(root, fifo).then(async (handle) => {
       assert.ok(handle);
       try {
         await assert.rejects(handle.stat(), /Not a regular/);
@@ -671,6 +671,26 @@ test("a FIFO planted in a session root does not block the open", { skip: !["darw
       }
     });
   `, "--", require.resolve("../out/logFiles.js"), root, fifo], { timeout: 5000, killSignal: "SIGKILL" });
+});
+
+test("openIfVerified returns nothing for a log it cannot verify is inside the session root", { skip: !["darwin", "linux"].includes(process.platform) }, async (t) => {
+  const { nodeFiles } = require("../out/logFiles.js");
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "context-open-")));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const root = path.join(base, "root");
+  fs.mkdirSync(root);
+  const outside = path.join(base, "outside.jsonl");
+  const inside = path.join(root, "inside.jsonl");
+  const linked = path.join(root, "linked.jsonl");
+  fs.writeFileSync(outside, "{}\n");
+  fs.writeFileSync(inside, "{}\n");
+  fs.symlinkSync(outside, linked);
+
+  assert.equal(await nodeFiles.openIfVerified(root, outside), undefined, "outside the root");
+  assert.equal(await nodeFiles.openIfVerified(root, linked), undefined, "a symlink");
+  const verified = await nodeFiles.openIfVerified(root, inside);
+  assert.ok(verified, "a plain file inside the root opens");
+  await verified.close();
 });
 
 test("a log over the size limit is skipped", async (t) => {
