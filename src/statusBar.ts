@@ -98,7 +98,7 @@ function renderTooltip(
 }
 
 export interface UsageQuickPickItem extends vscode.QuickPickItem {
-  action?: "setRefreshInterval";
+  action?: "setRefreshInterval" | "openSettings";
 }
 
 export function createUsageQuickPickItems(
@@ -115,6 +115,10 @@ export function createUsageQuickPickItems(
     {
       label: "$(gear) Change refresh interval…",
       action: "setRefreshInterval",
+    },
+    {
+      label: "$(settings-gear) Change highlight thresholds and other settings…",
+      action: "openSettings",
     },
   ];
 }

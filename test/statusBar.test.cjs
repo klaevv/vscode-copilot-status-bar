@@ -61,6 +61,14 @@ test("the background turns yellow and red at the configured thresholds", (t) => 
   assert.equal(renderItem(t, { percentUsed: 60, thresholds }).backgroundColor.id, "statusBarItem.errorBackground");
 });
 
+test("the quota picker offers a way to the settings", (t) => {
+  renderItem(t);
+  const { createUsageQuickPickItems } = require("../out/statusBar.js");
+  const snapshot = { planName: "Pro", entitlement: 300, unlimited: false, percentUsed: 50, resetDate: null, resetDateHasTime: false, capturedAt: new Date(0) };
+  const actions = createUsageQuickPickItems(snapshot, "Used").map((item) => item.action);
+  assert.deepEqual(actions, [undefined, "setRefreshInterval", "openSettings"]);
+});
+
 test("unlimited quota is never highlighted", (t) => {
   assert.equal(renderItem(t, { unlimited: true, percentUsed: 100 }).backgroundColor, undefined);
 });

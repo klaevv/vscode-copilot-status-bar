@@ -72,6 +72,10 @@
       {
         "command": "copilotStatusBar.setRefreshInterval",
         "title": "Copilot Status Bar: Set Refresh Interval"
+      },
+      {
+        "command": "copilotStatusBar.openSettings",
+        "title": "Copilot Status Bar: Open Settings"
       }
     ],
     "configuration": {

@@ -7,13 +7,15 @@ const CONTEXT_POLL_MS = 5000;
 const DEFAULT = { warning: 80, error: 90 };
 const EXTENSION_PATH = require.resolve("../out/extension.js");
 
-function loadExtension(t, { showContextUsage = true, extraSettings = {}, readContext, readQuota = () => new Promise(() => {}) }) {
+function loadExtension(t, { showContextUsage = true, extraSettings = {}, readContext, readQuota = () => new Promise(() => {}), pick } = {}) {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const updates = [];
+  const handlers = {};
+  const executed = [];
   const settings = { showContextUsage, ...extraSettings };
   let onConfigurationChange;
   const vscode = {
-    window: { createOutputChannel: () => ({}) },
+    window: { createOutputChannel: () => ({}), showQuickPick: async (items) => pick(items) },
     workspace: {
       getConfiguration: () => ({ get: (name, fallback) => (name in settings ? settings[name] : fallback) }),
       onDidChangeConfiguration: (listener) => {
@@ -21,7 +23,10 @@ function loadExtension(t, { showContextUsage = true, extraSettings = {}, readCon
         return {};
       },
     },
-    commands: { registerCommand: () => ({}) },
+    commands: {
+      registerCommand: (name, handler) => ((handlers[name] = handler), {}),
+      executeCommand: async (...args) => void executed.push(args),
+    },
     authentication: { onDidChangeSessions: () => ({}) },
   };
   const stubs = {
@@ -34,6 +39,7 @@ function loadExtension(t, { showContextUsage = true, extraSettings = {}, readCon
         update(state, _displayMode, usage, thresholds) { updates.push({ state, usage, thresholds }); }
         dispose() {}
       },
+      createUsageQuickPickItems: () => [{ label: "refresh", action: "setRefreshInterval" }, { label: "settings", action: "openSettings" }],
     },
   };
   delete require.cache[EXTENSION_PATH];
@@ -50,6 +56,8 @@ function loadExtension(t, { showContextUsage = true, extraSettings = {}, readCon
 
   return {
     updates,
+    handlers,
+    executed,
     activate: () => activate({ subscriptions: [] }),
     setShowContextUsage: (value) => {
       settings.showContextUsage = value;
@@ -197,4 +205,25 @@ test("activation renders with the thresholds already configured", async (t) => {
   activate();
   await setImmediate();
   assert.deepEqual(updates.at(-1).thresholds, { warning: 40, error: 60 });
+});
+
+const SETTINGS_ARGS = ["workbench.action.openSettings", "@ext:Appforge.vscode-copilot-status-bar"];
+
+test("the Open Settings command opens the settings filtered to this extension", async (t) => {
+  const { handlers, executed, activate } = loadExtension(t, { showContextUsage: false });
+  activate();
+  await handlers["copilotStatusBar.openSettings"]();
+  assert.deepEqual(executed, [SETTINGS_ARGS]);
+});
+
+test("choosing the settings entry in the quota picker opens the settings", async (t) => {
+  const { handlers, executed, activate } = loadExtension(t, {
+    showContextUsage: false,
+    readQuota: async () => ({ kind: "ok", snapshot: {} }),
+    pick: (items) => items.find((item) => item.action === "openSettings"),
+  });
+  activate();
+  await setImmediate();
+  await handlers["copilotStatusBar.showUsage"]();
+  assert.deepEqual(executed, [SETTINGS_ARGS]);
 });
