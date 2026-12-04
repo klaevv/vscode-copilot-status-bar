@@ -253,3 +253,9 @@ test("the release skill can dispatch only the exact main preparation workflow", 
     dispatch + " -f extra=true",
   ]);
 });
+
+test("reading an asynchronous merge result is allowed and writing it is denied", () => {
+  const endpoint = "repos/o/r/pulls/1/merge-async/630b9d5e-3f2a-4f7e-8b0c-2d5f9a8c1e42";
+  assert.equal(decide(`gh api -X GET ${endpoint}`), "allow");
+  assert.equal(decide(`gh api -X PUT ${endpoint}`), "deny");
+});

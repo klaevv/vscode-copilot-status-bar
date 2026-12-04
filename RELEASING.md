@@ -51,6 +51,9 @@ The maintainer configures this after the preparation workflow is on `main`.
 
 1. Create a private GitHub App and install it on this repository only. Grant
    **Contents** and **Pull requests** read and write access. Disable webhooks.
+   The preparation job uses pull-request write access to open the PR. The
+   finalization token uses pull-request read access to inspect it and contents
+   write access to submit and poll the [asynchronous merge].
 2. Create the `release-preparation` environment with selected deployment
    branches and a single Branch rule for `main`. Leave required reviewers
    empty for this environment. Add `RELEASE_APP_CLIENT_ID` as an environment
@@ -68,21 +71,28 @@ The maintainer configures this after the preparation workflow is on `main`.
 ## Release from chat
 
 Ask for `release next patch`, `release next minor`, or `release next major`.
-The preparation workflow opens the version-bump PR and waits for CI from
-the push of its exact release commit. The commit contains the generated
-metadata changes on top of the selected `main` base. Preparation then
-merges the PR and tags the verified squash commit. When the release run requests review,
+The preparation workflow opens the version-bump PR and checks the exact
+commit pushed to `release/automation/**`. Those branches also receive normal
+PR CI. Preparation uses the push run as its merge gate because that run
+identifies the exact commit on the selected `main` base. It then merges the
+PR and tags the verified squash commit. When the release run requests review,
 check the tag and commit, then select **Review deployments** and
 **Approve and deploy**. The release workflow publishes to both registries
 and creates the GitHub release.
 
-For an interrupted preparation, re-run the failed jobs on the same run so
-they retain the original bump and base. If `main` advanced before merging,
-close the stale release PR and start a fresh request. If another PR landed
-during the merge and the release tree check stopped tagging, the maintainer
+GitHub queues preparation requests with [`queue: max`][actions-concurrency]
+so only one runs at a time. For an interrupted preparation, re-run the failed
+jobs on the same run so they retain the original bump and base. If `main`
+advanced before merging, close the stale release PR and start a fresh
+request. If you closed the release PR while `main` was still at that base,
+reopen the PR and rerun preparation. If another PR landed during the merge
+and the release tree check stopped tagging, the maintainer
 must inspect the resulting commit and use the manual release procedure.
 If preparation reports a pending or failed publish, finish that release
 before starting the next version.
+
+[asynchronous merge]: https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request-asynchronously
+[actions-concurrency]: https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency#example-queueing-multiple-pending-runs
 
 ## Manual release
 

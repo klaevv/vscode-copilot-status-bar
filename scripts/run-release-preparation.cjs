@@ -31,9 +31,9 @@ function api(path, { method = "GET", body, auth = token, acceptStatus } = {}) {
 const commit = (sha) => api(`git/commits/${sha}`);
 const main = () => api("git/ref/heads/main").object.sha;
 
-function push(refspec) {
-  const credential = Buffer.from(`x-access-token:${token}`).toString("base64");
-  command("git", ["push", "https://github.com/" + repo, refspec], {
+function authenticatedGit(auth, operation, ...args) {
+  const credential = Buffer.from(`x-access-token:${auth}`).toString("base64");
+  command("git", [operation, ...args], {
     env: {
       ...process.env,
       GIT_TERMINAL_PROMPT: "0",
@@ -42,6 +42,10 @@ function push(refspec) {
       GIT_CONFIG_VALUE_0: `Authorization: Basic ${credential}`,
     },
   });
+}
+
+function push(refspec) {
+  authenticatedGit(token, "push", `https://github.com/${repo}`, refspec);
 }
 
 function candidate() {
@@ -114,7 +118,8 @@ function openPull(release) {
   }
   pull = api(`pulls/${pull.number}`);
   assertAppPull(pull, release);
-  if (!pull.merged) assert.equal(pull.state, "open", "The release PR was closed without merging");
+  if (!pull.merged) assert.equal(pull.state, "open",
+    "The release PR was closed without merging. Reopen it to resume from the same main commit.");
   appendFileSync(process.env.GITHUB_OUTPUT, `number=${pull.number}\nhead=${pull.head.sha}\n`);
   console.log(`v${release.version} · ${pull.html_url}`);
 }
@@ -169,16 +174,20 @@ async function mergePull(pull, version) {
       commit_title: `Release v${version} (#${pull.number})`,
     },
   });
+  if (!result.status || (result.status === "pending" && !result.details?.uuid)) {
+    throw new Error(result.message ?? result.details?.message ?? "GitHub returned an invalid merge response");
+  }
   for (let attempt = 0; result.status === "pending" && attempt < 24; attempt++) {
     const { uuid, expected_head_sha: expectedHead, merge_method: method, merge_action: action } = result.details;
     assert.match(uuid, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
-    assert.equal(expectedHead, prHead);
+    assert.equal(expectedHead, prHead, "GitHub is merging a different release PR head");
     assert.equal(method, "squash");
     assert.equal(action, "direct_merge");
     await delay(5_000);
     result = api(`pulls/${pull.number}/merge-async/${uuid}`);
   }
-  assert.equal(result.status, "merged", `GitHub did not merge the release PR (${result.status}). Check the PR and rerun.`);
+  assert.equal(result.status, "merged", result.details?.message ??
+    `GitHub did not merge the release PR (${result.status}). Check the PR and rerun.`);
   return result.details.sha;
 }
 
@@ -187,7 +196,11 @@ async function tagRelease(release) {
   const pull = readExpectedPull();
   assertAppPull(pull, release);
   const tag = `v${release.version}`;
-  if (!pull.merged) assert.ok(!findRef(`tags/${tag}`), "This version already has a tag");
+  if (!pull.merged) {
+    assert.equal(pull.state, "open", "The release PR was closed without merging");
+    ensurePreviousRelease(release.current);
+    assert.ok(!findRef(`tags/${tag}`), "This version already has a tag");
+  }
   const sha = pull.merged ? pull.merge_commit_sha : await mergePull(pull, release.version);
   assert.match(sha, /^[0-9a-f]{40}$/);
   requireCommit(commit(sha), base, release.tree);
@@ -199,7 +212,8 @@ async function tagRelease(release) {
     const run = api(`actions/runs/${verifiedRun}`, { auth: readToken ?? token });
     assert.ok(run.conclusion === "success" && checksReleaseHead(run, pull.head),
       "Recorded release CI must still be successful before tagging");
-    git("fetch", "--no-tags", "origin", "refs/heads/main");
+    if (pull.merged) ensurePreviousRelease(release.current);
+    authenticatedGit(readToken ?? token, "fetch", "--no-tags", `https://github.com/${repo}`, "refs/heads/main");
     git("merge-base", "--is-ancestor", sha, "FETCH_HEAD");
     git("-c", "user.name=Release automation", "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com",
       "tag", "-a", tag, "-m", tag, sha);
