@@ -22,6 +22,12 @@ export interface IntervalSetting {
   defaultSeconds: number;
 }
 
+export function intervalInputError(input: string, { minSeconds }: IntervalSetting): string | undefined {
+  const seconds = Number(input);
+  const inRange = Number.isFinite(seconds) && seconds >= minSeconds && seconds <= MAX_INTERVAL_SECONDS;
+  return inRange ? undefined : `Enter a number of seconds from ${minSeconds} to ${MAX_INTERVAL_SECONDS}`;
+}
+
 export function intervalMs(seconds: unknown, { minSeconds, defaultSeconds }: IntervalSetting): number {
   const valid = typeof seconds === "number" && Number.isFinite(seconds) ? seconds : defaultSeconds;
   return Math.min(Math.max(minSeconds, valid), MAX_INTERVAL_SECONDS) * 1000;

@@ -2,7 +2,7 @@ import * as vscode from "vscode";
 import { createContextReader } from "./contextReader";
 import { supportsContextUsage } from "./logFiles";
 import { readLatestQuota, signIn } from "./quotaClient";
-import { intervalMs, nextQuotaViewState } from "./quotaRefresh";
+import { intervalInputError, intervalMs, nextQuotaViewState } from "./quotaRefresh";
 import { createUsageQuickPickItems, StatusBar } from "./statusBar";
 import { ContextUsage, DisplayMode, QuotaViewState } from "./types";
 
@@ -154,7 +154,7 @@ async function setRefreshInterval() {
     const input = await vscode.window.showInputBox({
       title: "Refresh interval in seconds",
       value: String(cfg.refreshIntervalSeconds),
-      validateInput: (v) => (Number.isFinite(Number(v)) && Number(v) >= 60 ? undefined : "Enter a number of seconds, minimum 60"),
+      validateInput: (v) => intervalInputError(v, REFRESH_INTERVAL),
     });
     if (!input) return;
     seconds = Number(input);
