@@ -4,7 +4,7 @@ const { setImmediate } = require("node:timers/promises");
 const test = require("node:test");
 
 const CONTEXT_POLL_MS = 5000;
-const DEFAULT = { warning: 80, error: 90 };
+const DEFAULT = { yellow: 80, red: 90 };
 const EXTENSION_PATH = require.resolve("../out/extension.js");
 
 function loadExtension(t, { showContextUsage = true, extraSettings = {}, readContext, readQuota = () => new Promise(() => {}), pick = () => undefined } = {}) {
@@ -188,23 +188,23 @@ test("changing a threshold setting re-renders with the new thresholds, and an un
   await setImmediate();
   assert.deepEqual(updates.at(-1).thresholds, DEFAULT);
 
-  setSetting("warningThresholdPercent", 40);
-  setSetting("errorThresholdPercent", 60);
-  assert.deepEqual(updates.at(-1).thresholds, { warning: 40, error: 60 });
+  setSetting("yellowThresholdPercent", 40);
+  setSetting("redThresholdPercent", 60);
+  assert.deepEqual(updates.at(-1).thresholds, { yellow: 40, red: 60 });
 
-  setSetting("warningThresholdPercent", 70);
+  setSetting("yellowThresholdPercent", 70);
   assert.deepEqual(updates.at(-1).thresholds, DEFAULT);
 });
 
 test("activation renders with the thresholds already configured", async (t) => {
   const { updates, activate } = loadExtension(t, {
     showContextUsage: false,
-    extraSettings: { warningThresholdPercent: 40, errorThresholdPercent: 60 },
+    extraSettings: { yellowThresholdPercent: 40, redThresholdPercent: 60 },
     readQuota: async () => ({ kind: "ok", snapshot: {} }),
   });
   activate();
   await setImmediate();
-  assert.deepEqual(updates.at(-1).thresholds, { warning: 40, error: 60 });
+  assert.deepEqual(updates.at(-1).thresholds, { yellow: 40, red: 60 });
 });
 
 const manifest = require("../package.json");

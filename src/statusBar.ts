@@ -5,8 +5,8 @@ import type { Thresholds } from "./quotaFormatting";
 
 const STATUS_BAR_PRIORITY = 100;
 const HIGHLIGHT_COLORS = {
-  error: "statusBarItem.errorBackground",
-  warning: "statusBarItem.warningBackground",
+  red: "statusBarItem.errorBackground",
+  yellow: "statusBarItem.warningBackground",
   none: undefined,
 } as const;
 

@@ -42,8 +42,8 @@ function readDisplayMode(): DisplayMode {
 function readThresholds(): Thresholds {
   const c = vscode.workspace.getConfiguration("copilotStatusBar");
   return resolveThresholds(
-    c.get<unknown>("warningThresholdPercent", DEFAULT_THRESHOLDS.warning),
-    c.get<unknown>("errorThresholdPercent", DEFAULT_THRESHOLDS.error),
+    c.get<unknown>("yellowThresholdPercent", DEFAULT_THRESHOLDS.yellow),
+    c.get<unknown>("redThresholdPercent", DEFAULT_THRESHOLDS.red),
   );
 }
 
@@ -208,8 +208,8 @@ export function activate(context: vscode.ExtensionContext) {
         tickCountdown();
       }
       if (
-        e.affectsConfiguration("copilotStatusBar.warningThresholdPercent") ||
-        e.affectsConfiguration("copilotStatusBar.errorThresholdPercent")
+        e.affectsConfiguration("copilotStatusBar.yellowThresholdPercent") ||
+        e.affectsConfiguration("copilotStatusBar.redThresholdPercent")
       ) {
         thresholds = readThresholds();
         tickCountdown();

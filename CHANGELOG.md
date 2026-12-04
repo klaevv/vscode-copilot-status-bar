@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- The threshold settings are renamed after the colors they set:
+  `copilotStatusBar.warningThresholdPercent` is now
+  `copilotStatusBar.yellowThresholdPercent` and
+  `copilotStatusBar.errorThresholdPercent` is now
+  `copilotStatusBar.redThresholdPercent`. A value set under an old name is
+  ignored, so set it again under the new one.
+
 - Reach the settings from the status bar: the quota picker has a **Change
   highlight thresholds and other settings…** entry, and there is a new
   **Copilot Status Bar: Open Settings** command.
