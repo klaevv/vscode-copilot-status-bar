@@ -207,6 +207,17 @@ test("activation renders with the thresholds already configured", async (t) => {
   assert.deepEqual(updates.at(-1).thresholds, { yellow: 40, red: 60 });
 });
 
+test("thresholds saved under the pre-rename setting names are ignored", async (t) => {
+  const { updates, activate } = loadExtension(t, {
+    showContextUsage: false,
+    extraSettings: { warningThresholdPercent: 40, errorThresholdPercent: 60 },
+    readQuota: async () => ({ kind: "ok", snapshot: {} }),
+  });
+  activate();
+  await setImmediate();
+  assert.deepEqual(updates.at(-1).thresholds, DEFAULT);
+});
+
 const manifest = require("../package.json");
 const SETTINGS_ARGS = ["workbench.action.openSettings", `@ext:${manifest.publisher}.${manifest.name}`];
 
