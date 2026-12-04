@@ -64,7 +64,8 @@ jobs:
         name: Report release app credentials
         env:
           APP_SLUG: ${{ steps.app.outputs.app-slug }}
-        run: echo "Release app credentials work: $APP_SLUG" | tee -a "$GITHUB_STEP_SUMMARY"
+        run: |
+          echo "Release app credentials work: $APP_SLUG" | tee -a "$GITHUB_STEP_SUMMARY"
       - id: open
         if: ${{ !inputs.dry_run }}
         name: Open or resume release PR

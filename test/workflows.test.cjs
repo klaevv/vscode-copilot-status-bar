@@ -238,3 +238,10 @@ test("a release dry run opens no PR and skips verify and finalize", () => {
   const open = prepare.slice(prepare.indexOf("id: open"));
   for (const section of [open, verify, finalize.split("\n    steps:")[0]]) assert.match(section, /!inputs\.dry_run/);
 });
+
+test("a run command that contains a colon and a space is a block scalar, since a plain one is invalid YAML", () => {
+  for (const [name, source] of workflows) {
+    const plain = source.split("\n").filter((line) => /^\s*(- )?run:\s+[^|>"'\s].*:\s/.test(line));
+    assert.deepEqual(plain, [], name);
+  }
+});
