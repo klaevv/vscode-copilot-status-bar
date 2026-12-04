@@ -1,5 +1,7 @@
 const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
@@ -12,19 +14,11 @@ const { options: buildOptions } = require("../scripts/build.cjs");
 const ES_EDITION_BY_NODE_MAJOR = { 18: "ES2022" };
 const NODE_MAJOR_BY_VSCODE_MINOR = { "1.85": 18 };
 
-const JSON_STRING = String.raw`"(?:[^"\\]|\\.)*"`;
-
-function withoutJsoncExtras(text) {
-  const withoutComments = text.replace(new RegExp(`(${JSON_STRING})|//[^\\n]*|/\\*[\\s\\S]*?\\*/`, "g"), (_, string) => string ?? " ");
-  return withoutComments.replace(new RegExp(`(${JSON_STRING})|,(\\s*[}\\]])`, "g"), (_, string, closer) => string ?? closer);
-}
-
-function readTsconfig() {
-  try {
-    return JSON.parse(withoutJsoncExtras(read("tsconfig.json"))).compilerOptions;
-  } catch (error) {
-    throw new Error(`tsconfig.json could not be read as JSON with comments: ${error.message}`);
-  }
+function compilerOptions(project) {
+  const packageDir = path.dirname(require.resolve("typescript/package.json"));
+  const tsc = path.join(packageDir, require("typescript/package.json").bin.tsc);
+  const config = execFileSync(process.execPath, [tsc, "--showConfig", "--project", project], { encoding: "utf8" });
+  return JSON.parse(config).compilerOptions;
 }
 
 function locked(name) {
@@ -60,7 +54,7 @@ test("the build targets the Node.js major that the engines.vscode release ships"
 test("tsconfig targets the ECMAScript edition of the Node.js the bundle targets", () => {
   const edition = ES_EDITION_BY_NODE_MAJOR[nodeTarget];
   assert.ok(edition, `add node${nodeTarget}'s ECMAScript edition to ES_EDITION_BY_NODE_MAJOR`);
-  const tsconfig = readTsconfig();
+  const tsconfig = compilerOptions(path.join(root, "tsconfig.json"));
   assert.equal(tsconfig.target?.toUpperCase(), edition);
   assert.deepEqual(
     tsconfig.lib?.map((entry) => entry.toUpperCase()),
@@ -69,18 +63,16 @@ test("tsconfig targets the ECMAScript edition of the Node.js the bundle targets"
   );
 });
 
-test("tsconfig comments, trailing commas, and lowercase editions are read", () => {
-  const text = '{ // note\n "compilerOptions": { "target": "es2022", /* x */ "lib": ["es2022",], }, }';
-  assert.deepEqual(JSON.parse(withoutJsoncExtras(text)).compilerOptions, { target: "es2022", lib: ["es2022"] });
-  assert.equal(JSON.parse(withoutJsoncExtras('{"a": "//not a comment"}')).a, "//not a comment");
-});
-
-test("a comma inside a string value is not mistaken for a trailing comma", () => {
-  assert.equal(JSON.parse(withoutJsoncExtras('{"a": ",}", "b": [1,/* x */],}')).a, ",}");
-});
-
-test("an unterminated comment or string ends in a parse error instead of a hang", () => {
-  for (const text of ['{"a": 1 /* oops', '{"a": "oops']) {
-    assert.throws(() => JSON.parse(withoutJsoncExtras(text)), SyntaxError);
-  }
+test("the runtime floor reads target and lib inherited through extends from a JSONC base config", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "copilot-runtime-floor-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const project = path.join(dir, "tsconfig.json");
+  fs.writeFileSync(project, '{"extends":"./base.json","files":["index.ts"]}');
+  fs.writeFileSync(path.join(dir, "base.json"), `{
+    "compilerOptions": { "target": "es2022", "lib": ["es2022",], },
+  }`);
+  fs.writeFileSync(path.join(dir, "index.ts"), "export {};");
+  const { target, lib } = compilerOptions(project);
+  assert.equal(target, "es2022");
+  assert.deepEqual(lib, ["es2022"]);
 });

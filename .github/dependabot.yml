@@ -2,8 +2,8 @@ version: 2
 
 # Version updates wait a week after a release, so a compromised version is
 # usually caught and pulled before it reaches a pull request here. Security
-# updates, once enabled in the repository settings, are not delayed. Minor and
-# patch updates are grouped; each major update gets its own pull request.
+# updates, once enabled in the repository settings, are not delayed. The
+# general dependency groups cover minor and patch updates.
 updates:
   - package-ecosystem: npm
     directory: /
@@ -16,6 +16,9 @@ updates:
       # when their releases clear the cooldown on different days.
       oxlint:
         patterns: ["oxlint", "oxlint-tsgolint"]
+      # The tap runner requires the matching Stryker core version, including across major updates.
+      stryker:
+        patterns: ["@stryker-mutator/*"]
       dev-dependencies:
         dependency-type: development
         update-types: [minor, patch]
