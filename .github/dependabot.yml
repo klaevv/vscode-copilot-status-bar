@@ -23,7 +23,10 @@ updates:
     # the Node.js it ships. They move with an engines.vscode bump, a boundary
     # change in ARCHITECTURE.md, not with each upstream release.
     # test/runtimeFloor.test.cjs fails if they drift. Patch updates, and
-    # @types/node minors within the same major, still come through.
+    # @types/node minors within the same major, still come through. The
+    # update-types filters apply to version updates only, so security updates
+    # for both packages are never suppressed (GitHub docs, "Controlling which
+    # dependencies are updated").
     ignore:
       - dependency-name: "@types/vscode"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
