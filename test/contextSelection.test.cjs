@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { localFolderKey, latestUsage, logsToStat, recentLogs } = require("../out/contextSelection.js");
+const { localFolderKey, latestUsage, logsToStat, recentLogs, sameFolder } = require("../out/contextSelection.js");
 
 test("localFolderKey preserves directory case and normalizes separators and drive letters", () => {
   assert.equal(localFolderKey("/Work/App/", "linux"), "/Work/App");
@@ -50,4 +50,16 @@ test("latestUsage prefers the latest call over the latest write", () => {
     { usedTokens: 2, at: 20 },
   );
   assert.equal(latestUsage([]), null);
+});
+
+test("sameFolder compares a classification by what it says, not by object identity", () => {
+  const app = { kind: "startedIn", key: "/work/app" };
+  assert.equal(sameFolder(app, { kind: "startedIn", key: "/work/app" }), true, "an equal copy");
+  assert.equal(sameFolder(app, { kind: "startedIn", key: "/work/other" }), false, "another folder");
+  assert.equal(sameFolder({ kind: "thisWindow" }, { kind: "thisWindow" }), true);
+  assert.equal(sameFolder({ kind: "notASession" }, { kind: "notClassifiedYet" }), false, "another kind");
+  assert.equal(sameFolder(app, { kind: "thisWindow" }), false, "a folder and a window");
+  assert.equal(sameFolder(undefined, undefined), true, "neither classified");
+  assert.equal(sameFolder(undefined, app), false);
+  assert.equal(sameFolder(app, undefined), false);
 });

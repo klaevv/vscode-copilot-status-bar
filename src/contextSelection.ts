@@ -13,7 +13,8 @@ export const NOT_CLASSIFIED_YET: LogFolder = { kind: "notClassifiedYet" };
 
 export function sameFolder(a: LogFolder | undefined, b: LogFolder | undefined): boolean {
   if (!a || !b) return a === b;
-  return a.kind === b.kind && (a.kind !== "startedIn" || a.key === (b as typeof a).key);
+  if (a.kind === "startedIn" && b.kind === "startedIn") return a.key === b.key;
+  return a.kind === b.kind;
 }
 
 export interface KnownLog {
