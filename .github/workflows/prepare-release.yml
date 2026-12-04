@@ -1,0 +1,107 @@
+name: Prepare release
+run-name: Prepare next ${{ inputs.bump }} release
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        type: choice
+        required: true
+        options: [patch, minor, major]
+      base:
+        description: Expected main commit SHA
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  pull-requests: read
+  actions: read
+
+concurrency:
+  group: prepare-release
+  queue: max
+
+env:
+  BUMP: ${{ inputs.bump }}
+  BASE_SHA: ${{ inputs.base }}
+
+jobs:
+  prepare:
+    if: github.repository == 'klaevv/vscode-copilot-status-bar' && github.ref == 'refs/heads/main' && github.sha == inputs.base && github.actor == 'klaevv' && github.triggering_actor == 'klaevv'
+    environment: release-preparation
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      number: ${{ steps.open.outputs.number }}
+      head: ${{ steps.open.outputs.head }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        id: app
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - id: open
+        name: Open or resume release PR
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          READ_TOKEN: ${{ github.token }}
+        run: node scripts/run-release-preparation.cjs open
+
+  verify:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 33
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR_NUMBER: ${{ needs.prepare.outputs.number }}
+      PR_HEAD: ${{ needs.prepare.outputs.head }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: Wait for release PR CI
+        run: node scripts/run-release-preparation.cjs wait
+
+  finalize:
+    if: github.actor == 'klaevv' && github.triggering_actor == 'klaevv'
+    needs: [prepare, verify]
+    environment: release-preparation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PR_NUMBER: ${{ needs.prepare.outputs.number }}
+      PR_HEAD: ${{ needs.prepare.outputs.head }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        id: app
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: read
+      - name: Merge verified release PR and push its tag
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          READ_TOKEN: ${{ github.token }}
+        run: node scripts/run-release-preparation.cjs tag

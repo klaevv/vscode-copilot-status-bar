@@ -239,3 +239,16 @@ test("pushing a release tag is denied, since it starts the release workflow", ()
     "git tag -l",
   ]);
 });
+
+test("the release skill can dispatch only the exact main preparation workflow", () => {
+  const base = "a".repeat(40);
+  const dispatch = `gh workflow run prepare-release.yml --repo github.com/klaevv/vscode-copilot-status-bar --ref main -f bump=patch -f base=${base}`;
+  assert.equal(decide(dispatch), "allow");
+  expectAll("ask", [
+    dispatch.replace("--ref main", "--ref feature"),
+    dispatch.replace("bump=patch", "bump=latest"),
+    dispatch.replace("github.com/klaevv/", "github.com/elsewhere/"),
+    dispatch.replace(base, "a"),
+    dispatch + " -f extra=true",
+  ]);
+});

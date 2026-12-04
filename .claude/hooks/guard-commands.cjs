@@ -280,6 +280,12 @@ function gh(words) {
   const group = words[at];
   const action = words[skipOptions(words, at + 1, "gh")];
   if (group === "pr" && action === "merge") return "merge";
+  if (words.length === 12 && at === 1 && group === "workflow" && action === "run" &&
+      words[2] === "run" && words[3] === "prepare-release.yml" &&
+      words[4] === "--repo" && words[5] === "github.com/klaevv/vscode-copilot-status-bar" &&
+      words[6] === "--ref" && words[7] === "main" &&
+      words[8] === "-f" && words[10] === "-f" &&
+      /^bump=(patch|minor|major)$/.test(words[9]) && /^base=[a-f0-9]{40}$/.test(words[11])) return undefined;
   if (GH_SETTINGS[group]?.includes(action)) return "settings";
   if (group !== "api") return undefined;
 

@@ -44,7 +44,44 @@ The maintainer does these once, in this order.
    the `OVSX_PAT` secret and the token: the workflow uses trusted publishing
    when the secret is absent.
 
-## Each release
+## One-time release automation setup
+
+The maintainer configures this after the preparation workflow is on `main`.
+
+1. Create a private GitHub App and install it on this repository only. Grant
+   **Contents** and **Pull requests** read and write access. Disable webhooks.
+2. Create the `release-preparation` environment with selected deployment
+   branches and a single Branch rule for `main`. Leave required reviewers
+   empty for this environment. Add `RELEASE_APP_CLIENT_ID` as an environment
+   variable and the App's generated key as `RELEASE_APP_PRIVATE_KEY`.
+3. Put the approval requirement for `main` in its own ruleset and give the App
+   **For pull requests only** bypass on that ruleset. Keep the existing
+   PR requirement, linear history, and other branch protections in a ruleset
+   the App cannot bypass. The App credential can bypass the approval rule
+   for a PR. The workflow restricts its use to its own verified release PR.
+4. Put **Restrict creations** for `v*` in a separate active tag ruleset and
+   give the App and repository admins bypass there. Keep **Restrict updates**
+   and **Restrict deletions** for `v*` in their own ruleset with the existing
+   maintainer bypass only. Keep the protected `release` environment as above.
+
+## Release from chat
+
+Ask for `release next patch`, `release next minor`, or `release next major`.
+The preparation workflow opens the version-bump PR, waits for PR CI, then
+merges and tags the verified commit. When the release run requests review,
+check the tag and commit, then select **Review deployments** and
+**Approve and deploy**. The release workflow publishes to both registries
+and creates the GitHub release.
+
+For an interrupted preparation, re-run the failed jobs on the same run so
+they retain the original bump and base. If `main` advanced before merging,
+close the stale release PR and start a fresh request. If another PR landed
+during the merge and the release tree check stopped tagging, the maintainer
+must inspect the resulting commit and use the manual release procedure.
+If preparation reports a pending or failed publish, finish that release
+before starting the next version.
+
+## Manual release
 
 1. In a pull request, set `version` in `package.json`, and move the
    **Unreleased** entries in `CHANGELOG.md` under a `## <version>` heading,
