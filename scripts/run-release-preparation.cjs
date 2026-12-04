@@ -62,7 +62,7 @@ function findRef(ref) {
 }
 
 function assertMain() {
-  assert.equal(main(), base, "main has advanced. Start a new preparation from the current main after resolving any open release PR.");
+  assert.equal(main(), base, "main has advanced. Start a new preparation from the current main after resolving any open release PR. If you merged the release PR by hand, tag it manually (RELEASING.md, Manual release).");
 }
 
 function assertAppPull(pull, release) {
@@ -106,6 +106,7 @@ function openPull(release) {
     }
     const body = [
       "Automated version bump and changelog for the next release.",
+      "Do not merge this PR yourself. The workflow merges and tags it.",
       "",
       "## Verification",
       "",

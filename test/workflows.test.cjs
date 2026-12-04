@@ -223,3 +223,25 @@ test("the trigger rule rejects writes on untrusted triggers in every form", () =
   ]) assert.deepEqual(untrustedWriteTriggers(code(source)), [], source);
   assert.deepEqual(permissionProblems(code(`${TOP}${WRITE}`), { a: ["issues"] }), []);
 });
+
+test("the release workflow rejects a key that is not PEM before minting the app token", () => {
+  const source = workflows.find(([name]) => name === "prepare-release.yml")[1];
+  const check = source.indexOf('"-----BEGIN"');
+  assert.ok(check >= 0);
+  assert.ok(check < source.indexOf("create-github-app-token"));
+});
+
+test("a release dry run opens no PR and skips verify and finalize", () => {
+  const source = workflows.find(([name]) => name === "prepare-release.yml")[1];
+  const [prepare, rest] = source.split(/\n  verify:\n/);
+  const [verify, finalize] = rest.split(/\n  finalize:\n/);
+  const open = prepare.slice(prepare.indexOf("id: open"));
+  for (const section of [open, verify, finalize.split("\n    steps:")[0]]) assert.match(section, /!inputs\.dry_run/);
+});
+
+test("a run command that contains a colon and a space is a block scalar, since a plain one is invalid YAML", () => {
+  for (const [name, source] of workflows) {
+    const plain = source.split("\n").filter((line) => /^\s*(- )?run:\s+[^|>"'\s].*:\s/.test(line));
+    assert.deepEqual(plain, [], name);
+  }
+});

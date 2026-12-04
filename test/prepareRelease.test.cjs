@@ -168,6 +168,7 @@ test("a stale base or unfinished previous release stops a new preparation before
     const result = scenario(t, "open", settings);
     assert.equal(result.status, 1, result.stderr);
     assert.match(result.stderr, /main has advanced|Complete the release of v1.1.0/);
+    if (settings.main) assert.match(result.stderr, /tag it manually \(RELEASING\.md, Manual release\)/);
     assert.ok(!result.calls.some(([, command]) => command === "push"));
   }
 });
@@ -242,7 +243,8 @@ test("a pull request run or a different release branch cannot authorize merging"
 test("a completed GitHub release allows preparation even after its workflow run expires", (t) => {
   const result = scenario(t, "open");
   assert.equal(result.status, 0, result.stderr);
-  assert.ok(result.calls.some(([, command, body, method]) => command === "pulls" && method === "POST" && body.base === "main"));
+  assert.ok(result.calls.some(([, command, body, method]) => command === "pulls" && method === "POST" && body.base === "main"
+    && body.body.includes("Do not merge this PR yourself")));
   assert.ok(!result.calls.some(([, command]) => command === "actions/workflows/release.yml/runs"));
 });
 
