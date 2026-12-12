@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.4.0
+
 - Show the latest reply’s context token count for VS Code chat, Copilot,
   Claude, or Codex. Turn on `copilotStatusBar.showContextUsage` in User
   Settings to read local session logs and show the count, source, and time.
