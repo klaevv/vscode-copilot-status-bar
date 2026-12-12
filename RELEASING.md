@@ -94,18 +94,34 @@ check the tag and commit, then select **Review deployments** and
 and creates the GitHub release.
 
 GitHub queues preparation requests with [`queue: max`][actions-concurrency]
-so only one runs at a time. For an interrupted preparation, re-run the failed
-jobs on the same run so they retain the original bump and base. If `main`
-advanced before merging, close the stale release PR and start a fresh
+so only one runs at a time.
+
+Leave the release PR alone: the app merges and tags it. If you merged it by
+hand, tag the merge commit with the [Manual release](#manual-release) steps.
+
+### Interrupted preparation
+
+Re-run the failed jobs on the same preparation run so they retain the original
+bump and base.
+
+If **verify** reports "Release PR CI failed" while the release PR checks are
+green, the push run failed or was cancelled; the green checks can come from the
+pull request run, which preparation ignores. GitHub also reports a job that hit
+its time limit as cancelled.
+
+1. Find the push run for the release PR head. The **verify** error links it.
+2. Re-run it with `gh run rerun <push run ID>` and wait until it
+   succeeds.
+3. Re-run the failed jobs of the preparation run:
+   `gh run rerun <preparation run ID> --failed`.
+
+If `main` advanced before merging, close the stale release PR and start a fresh
 request. If you closed the release PR while `main` was still at that base,
 reopen the PR and rerun preparation. If another PR landed during the merge
 and the release tree check stopped tagging, the maintainer
 must inspect the resulting commit and use the manual release procedure.
 If preparation reports a pending or failed publish, finish that release
 before starting the next version.
-
-Leave the release PR alone: the app merges and tags it. If you merged it by
-hand, tag the merge commit with the [Manual release](#manual-release) steps.
 
 [asynchronous merge]: https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request-asynchronously
 [actions-concurrency]: https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency#example-queueing-multiple-pending-runs
