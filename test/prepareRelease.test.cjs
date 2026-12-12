@@ -62,6 +62,14 @@ const repository = { full_name: repo, id: 100 };
 const runId = 29;
 const asyncMergeId = "630b9d5e-3f2a-4f7e-8b0c-2d5f9a8c1e42";
 
+function ciRuns(overrides) {
+  return { workflow_runs: overrides.map((run) => ({
+    id: runId, status: "completed", conclusion: "success", head_sha: head, head_branch: branch,
+    event: "push", path: ".github/workflows/ci.yml", head_repository: repository, html_url: "https://example.test/ci",
+    ...run,
+  })) };
+}
+
 function scenario(t, phase, settings = {}) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "prepare-release-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -98,11 +106,8 @@ function scenario(t, phase, settings = {}) {
     },
     [`git/matching-refs/heads/${branch}`]: settings.existingBranch ? [{ ref: `refs/heads/${branch}`, object: { sha: head } }] : [],
     [ref]: settings.tags ?? [],
-    "actions/workflows/ci.yml/runs": { workflow_runs: [{
-      id: runId, status: "completed", conclusion: "success", head_sha: head, head_branch: branch,
-      event: "push", path: ".github/workflows/ci.yml", head_repository: repository, html_url: "https://example.test/ci",
-      ...settings.ci,
-    }] },
+    "actions/workflows/ci.yml/runs": ciRuns(settings.ciRuns ?? [settings.ci]),
+    "actions/workflows/ci.yml/runs@second": settings.nextCiRuns && ciRuns(settings.nextCiRuns),
     "releases/tags/v1.1.0": settings.previous ? {} : {
       tag_name: "v1.1.0", draft: false, prerelease: false,
       assets: ["vscode-copilot-status-bar-1.1.0.vsix", "vscode-copilot-status-bar-1.1.0.vsix.sha256"]
@@ -229,6 +234,54 @@ test("verification records push CI attached to the exact release commit", (t) =>
   const result = scenario(t, "wait");
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.output, `run_id=${runId}\n`);
+});
+
+test("verification picks the successful push run over a cancelled one in any list order", (t) => {
+  const runs = [{ id: runId - 1, conclusion: "cancelled" }, { id: runId }];
+  for (const ciRuns of [runs, runs.toReversed()]) {
+    const result = scenario(t, "wait", { ciRuns });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.output, `run_id=${runId}\n`);
+  }
+});
+
+test("verification keeps waiting while a newer push run can still replace a cancelled one", (t) => {
+  const cancelled = { id: runId - 1, conclusion: "cancelled" };
+  const result = scenario(t, "wait", {
+    ciRuns: [cancelled, { status: "in_progress", conclusion: null }],
+    nextCiRuns: [cancelled, {}],
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.output, `run_id=${runId}\n`);
+});
+
+test("an older successful push run counts over a newer failed one", (t) => {
+  const result = scenario(t, "wait", { ciRuns: [{ id: runId - 2 }, {}, { id: runId + 1, conclusion: "failure" }] });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.output, `run_id=${runId}\n`);
+});
+
+test("verification waits for an older running push run when a newer one was cancelled", (t) => {
+  const cancelled = { id: runId + 1, conclusion: "cancelled" };
+  const result = scenario(t, "wait", {
+    ciRuns: [cancelled, { status: "in_progress", conclusion: null }],
+    nextCiRuns: [cancelled, {}],
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.output, `run_id=${runId}\n`);
+});
+
+test("a newer successful push run does not invalidate the verified one before merging", (t) => {
+  const result = scenario(t, "tag", { ciRuns: [{ id: runId + 1 }, {}] });
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(result.calls.some(([, command]) => command.endsWith("/merge-async")));
+});
+
+test("a cancelled push run with nothing left to wait for points at the recovery steps", (t) => {
+  const result = scenario(t, "wait", { ci: { conclusion: "cancelled" } });
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /failed \(cancelled\).*RELEASING\.md, Interrupted preparation/);
+  assert.equal(result.output, undefined);
 });
 
 test("a pull request run or a different release branch cannot authorize merging", (t) => {
