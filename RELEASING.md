@@ -104,13 +104,15 @@ hand, tag the merge commit with the [Manual release](#manual-release) steps.
 Re-run the failed jobs on the same preparation run so they retain the original
 bump and base.
 
-If **verify** reports "Release PR CI failed" while the release PR checks are
-green, the push run failed or was cancelled; the green checks can come from the
-pull request run, which preparation ignores. GitHub also reports a job that hit
-its time limit as cancelled.
+If **verify** reports "Release PR CI failed", the push run failed or was
+cancelled. This can happen even when the pull request run passed, because
+preparation ignores that run. GitHub also reports a job that hit its time limit
+as cancelled.
 
-1. Find the push run for the release PR head. The **verify** error links it.
-2. Re-run it with `gh run rerun <push run ID>` and wait until it
+1. Open the push run that the **verify** error links and read the failed job.
+   If the failure would repeat, fix it in a pull request to `main`, close the
+   release PR and start a fresh request.
+2. Otherwise re-run it with `gh run rerun <push run ID>` and wait until it
    succeeds.
 3. Re-run the failed jobs of the preparation run:
    `gh run rerun <preparation run ID> --failed`.

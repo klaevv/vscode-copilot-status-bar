@@ -255,6 +255,28 @@ test("verification keeps waiting while a newer push run can still replace a canc
   assert.equal(result.output, `run_id=${runId}\n`);
 });
 
+test("an older successful push run counts over a newer failed one", (t) => {
+  const result = scenario(t, "wait", { ciRuns: [{ id: runId - 2 }, {}, { id: runId + 1, conclusion: "failure" }] });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.output, `run_id=${runId}\n`);
+});
+
+test("verification waits for an older running push run when a newer one was cancelled", (t) => {
+  const cancelled = { id: runId + 1, conclusion: "cancelled" };
+  const result = scenario(t, "wait", {
+    ciRuns: [cancelled, { status: "in_progress", conclusion: null }],
+    nextCiRuns: [cancelled, {}],
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.output, `run_id=${runId}\n`);
+});
+
+test("a newer successful push run does not invalidate the verified one before merging", (t) => {
+  const result = scenario(t, "tag", { ciRuns: [{ id: runId + 1 }, {}] });
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(result.calls.some(([, command]) => command.endsWith("/merge-async")));
+});
+
 test("a cancelled push run with nothing left to wait for points at the recovery steps", (t) => {
   const result = scenario(t, "wait", { ci: { conclusion: "cancelled" } });
   assert.equal(result.status, 1, result.stderr);
