@@ -33,7 +33,11 @@
     "premium requests",
     "quota",
     "usage",
-    "status bar"
+    "status bar",
+    "context",
+    "context window",
+    "tokens",
+    "chat"
   ],
   "main": "./dist/extension.js",
   "sideEffects": false,
