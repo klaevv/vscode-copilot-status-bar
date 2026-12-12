@@ -261,6 +261,12 @@ test("an older successful push run counts over a newer failed one", (t) => {
   assert.equal(result.output, `run_id=${runId}\n`);
 });
 
+test("a successful push run is not held up by a newer running one", (t) => {
+  const result = scenario(t, "wait", { ciRuns: [{}, { id: runId + 1, status: "in_progress", conclusion: null }] });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.output, `run_id=${runId}\n`);
+});
+
 test("verification waits for an older running push run when a newer one was cancelled", (t) => {
   const cancelled = { id: runId + 1, conclusion: "cancelled" };
   const result = scenario(t, "wait", {
