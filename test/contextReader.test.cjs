@@ -76,6 +76,18 @@ const { createContextReader } = require("../out/contextReader.js");
 const { createSessionIO, nodeFiles, openSessionRoot, SessionIOUnavailable, UnverifiedLog } = require("../out/logFiles.js");
 const lines = (entries) => entries.map((entry) => JSON.stringify(entry)).join("\n") + "\n";
 
+function appendFromSize(file, buildData) {
+  const fd = fs.openSync(file, "a");
+  try {
+    const sizeBefore = fs.fstatSync(fd).size;
+    const data = typeof buildData === "function" ? buildData(sizeBefore) : buildData;
+    fs.writeSync(fd, data);
+    return sizeBefore;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 function setup(t, injectedFiles = files, readBudgetBytes, io) {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ctx-")));
   process.env.HOME = process.env.USERPROFILE = home;
@@ -441,8 +453,7 @@ test("a write during a payload read keeps the result up to the polled size", asy
   copilot("current", workspace, 222, 2);
   assert.equal(await read(), 222);
   const current = copilotLog("current");
-  const offset = fs.statSync(current).size;
-  fs.appendFileSync(current, lines([usageRecord(333, 3)]));
+  const offset = appendFromSize(current, lines([usageRecord(333, 3)]));
   afterRead = (file, start) => {
     if (file === current && start === offset) fs.appendFileSync(current, lines([usageRecord(444, 4)]));
   };
@@ -957,11 +968,12 @@ test("an incomplete record spanning chunks is read after its newline arrives", a
   const { read, copilot, copilotLog, usageRecord } = setup(t);
   copilot("a", workspace, 111, 1);
   const file = copilotLog("a");
-  const offset = fs.statSync(file).size;
   const header = '{"padding":"';
-  const padding = "a".repeat(256 * 1024 - offset - header.length - 1);
   const record = JSON.stringify(usageRecord(222, 2));
-  fs.appendFileSync(file, header + padding + 'é",' + record.slice(1));
+  appendFromSize(file, (offset) => {
+    const padding = "a".repeat(256 * 1024 - offset - header.length - 1);
+    return header + padding + 'é",' + record.slice(1);
+  });
   assert.equal(await read(), 111);
   fs.appendFileSync(file, "\n");
   assert.equal(await read(), 222);
@@ -988,8 +1000,7 @@ test("a long line still being written is skipped across polls", async (t) => {
   const file = copilotLog("current");
   fs.appendFileSync(file, '"' + "x".repeat(9 * 1024 * 1024));
   assert.equal(await read(), 111);
-  const written = fs.statSync(file).size;
-  fs.appendFileSync(file, 'x"\n' + lines([usageRecord(222, 2)]));
+  const written = appendFromSize(file, 'x"\n' + lines([usageRecord(222, 2)]));
   reads = [];
   assert.equal(await read(), 222);
   assert.equal(readsOf(file)[0].length, 16 * 1024, "membership is checked in the prefix");
