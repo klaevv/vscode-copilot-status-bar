@@ -5,7 +5,7 @@ import { readLatestQuota, signIn } from "./quotaClient";
 import { DEFAULT_THRESHOLDS, resolveThresholds, Thresholds } from "./quotaFormatting";
 import { intervalInputError, intervalMs, nextQuotaViewState } from "./quotaRefresh";
 import { createUsageQuickPickItems, StatusBar } from "./statusBar";
-import { ContextDisplay, ContextStatus, DisplayMode, QuotaViewState } from "./types";
+import { ContextDisplay, ContextPoll, ContextStatus, DisplayMode, QuotaViewState } from "./types";
 
 let timer: NodeJS.Timeout | undefined;
 let countdownTimer: NodeJS.Timeout | undefined;
@@ -15,6 +15,7 @@ let displayMode: DisplayMode = "Used";
 let thresholds: Thresholds = DEFAULT_THRESHOLDS;
 let contextTimer: NodeJS.Timeout | undefined;
 let lastContext: ContextDisplay | null = null;
+let lastUndatedFile: string | undefined;
 let contextStatus: ContextStatus | undefined;
 let contextReading = false;
 let activeContextPoll: (() => Promise<void>) | undefined;
@@ -50,6 +51,7 @@ function restartContextPolling(context: vscode.ExtensionContext) {
   contextTimer = undefined;
   activeContextPoll = undefined;
   lastContext = null;
+  lastUndatedFile = undefined;
   const enabled = vscode.workspace.getConfiguration("copilotStatusBar").get("showContextUsage") === true;
   const supported = enabled && supportsContextUsage();
   contextStatus = supported ? "waiting" : enabled ? "unsupported" : undefined;
@@ -66,14 +68,14 @@ function restartContextPolling(context: vscode.ExtensionContext) {
 
   async function poll() {
     contextReading = true;
-    const result = await readContextUsage(() => activeContextPoll === poll).catch(() => ({ kind: "incomplete" as const }));
+    const result = await readContextUsage(() => activeContextPoll === poll).catch((): ContextPoll => ({ kind: "incomplete" }));
     contextReading = false;
     if (activeContextPoll !== poll) {
       void activeContextPoll?.();
       return;
     }
     if (result.kind === "incomplete") {
-      markContextIncomplete("usage" in result ? result.usage : undefined);
+      markContextIncomplete(result.usage, result.undatedFile);
       return;
     }
     if (result.kind === "unsupported") {
@@ -88,18 +90,29 @@ function restartContextPolling(context: vscode.ExtensionContext) {
     const status = usage ? undefined : "waiting";
     if (status === contextStatus && !lastContext?.stale &&
         usage?.usedTokens === lastContext?.usedTokens &&
-        usage?.at === lastContext?.at && usage?.source === lastContext?.source) return;
+        usage?.at === lastContext?.at && usage?.source === lastContext?.source &&
+        result.undatedFile === lastUndatedFile) return;
     lastContext = usage;
+    lastUndatedFile = result.undatedFile;
     contextStatus = status;
     renderContext();
   }
 }
 
-function markContextIncomplete(fallback?: ContextDisplay) {
+function isSameSessionRecount(fallback: ContextDisplay | undefined, undatedFile: string | undefined): boolean {
+  return fallback !== undefined && lastContext !== null && undatedFile !== undefined &&
+    fallback.at === undefined && lastContext.at === undefined &&
+    fallback.source === lastContext.source && undatedFile === lastUndatedFile &&
+    fallback.usedTokens !== lastContext.usedTokens;
+}
+
+function markContextIncomplete(fallback?: ContextDisplay, undatedFile?: string) {
   const hasNewerReply = fallback?.at !== undefined && fallback.at > (lastContext?.at ?? -Infinity);
-  if (!hasNewerReply && (lastContext?.stale || (contextStatus === "unavailable" && !fallback))) return;
-  const usage = hasNewerReply ? fallback : lastContext ?? fallback;
+  const recounted = isSameSessionRecount(fallback, undatedFile);
+  if (!hasNewerReply && !recounted && (lastContext?.stale || (contextStatus === "unavailable" && !fallback))) return;
+  const usage = hasNewerReply || recounted ? fallback : lastContext ?? fallback;
   if (usage) lastContext = { ...usage, stale: true };
+  if (usage === fallback) lastUndatedFile = undatedFile;
   contextStatus = "unavailable";
   renderContext();
 }

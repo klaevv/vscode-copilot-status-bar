@@ -642,3 +642,53 @@ test("newer partial context updates the stale figure without moving backwards", 
   await setImmediate();
   assert.equal(updates.length, rendered);
 });
+
+test("a stale undated count refreshes only from the same file and never displaces a dated count", async (t) => {
+  const undated = (usedTokens, undatedFile, source = "VS Code chat") =>
+    ({ kind: "incomplete", usage: { usedTokens, source }, undatedFile });
+  const readContext = t.mock.fn(async () => undated(100, "file-a"));
+  const { activate, pollTick, updates } = loadExtension(t, { readContext });
+  activate();
+  await setImmediate();
+  assert.deepEqual(updates.at(-1).usage, { usedTokens: 100, source: "VS Code chat", stale: true });
+
+  readContext.mock.mockImplementationOnce(async () => undated(150, "file-a"));
+  pollTick();
+  await setImmediate();
+  assert.equal(updates.at(-1).usage.usedTokens, 150);
+
+  const rendered = updates.length;
+  readContext.mock.mockImplementationOnce(async () => undated(999, "file-b"));
+  pollTick();
+  await setImmediate();
+  readContext.mock.mockImplementationOnce(async () => undated(999, "file-a", "Copilot agent"));
+  pollTick();
+  await setImmediate();
+  assert.equal(updates.length, rendered);
+  assert.equal(updates.at(-1).usage.usedTokens, 150);
+
+  readContext.mock.mockImplementationOnce(async () => ({
+    kind: "incomplete", usage: { usedTokens: 300, at: 3000, source: "VS Code chat" }, undatedFile: undefined,
+  }));
+  pollTick();
+  await setImmediate();
+  readContext.mock.mockImplementationOnce(async () => undated(400, "file-a"));
+  pollTick();
+  await setImmediate();
+  assert.equal(updates.at(-1).usage.usedTokens, 300);
+});
+
+test("a successful poll that moves to another undated file with the same count lets that file refresh later", async (t) => {
+  const undated = (kind, usedTokens, undatedFile) => ({ kind, usage: { usedTokens, source: "VS Code chat" }, undatedFile });
+  const readContext = t.mock.fn(async () => undated("usage", 100, "file-a"));
+  const { activate, pollTick, updates } = loadExtension(t, { readContext });
+  activate();
+  await setImmediate();
+  readContext.mock.mockImplementationOnce(async () => undated("usage", 100, "file-b"));
+  pollTick();
+  await setImmediate();
+  readContext.mock.mockImplementationOnce(async () => undated("incomplete", 150, "file-b"));
+  pollTick();
+  await setImmediate();
+  assert.equal(updates.at(-1).usage.usedTokens, 150);
+});
