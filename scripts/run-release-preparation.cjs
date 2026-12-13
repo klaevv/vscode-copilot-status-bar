@@ -133,10 +133,19 @@ function readExpectedPull() {
   return pull;
 }
 
-function ciRun(pull) {
+function releaseCiRuns(pull) {
   const query = new URLSearchParams({ head_sha: prHead, branch: pull.head.ref, event: "push", per_page: "20" });
   const runs = api(`actions/workflows/ci.yml/runs?${query}`, { auth: readToken ?? token }).workflow_runs;
-  return runs.find((run) => checksReleaseHead(run, pull.head));
+  return runs.filter((run) => checksReleaseHead(run, pull.head)).sort((a, b) => b.id - a.id);
+}
+
+const succeeded = (run) => run.conclusion === "success";
+
+function ciRun(pull) {
+  const newestFirst = releaseCiRuns(pull);
+  return newestFirst.find(succeeded)
+    ?? newestFirst.find((run) => run.status !== "completed")
+    ?? newestFirst[0];
 }
 
 async function waitForChecks() {
@@ -148,7 +157,8 @@ async function waitForChecks() {
     }
     const run = ciRun(pull);
     if (run?.status === "completed") {
-      assert.equal(run.conclusion, "success", `Release PR CI failed: ${run.html_url}`);
+      assert.equal(run.conclusion, "success",
+        `Release PR CI failed (${run.conclusion}): ${run.html_url}. See RELEASING.md, Interrupted preparation.`);
       assert.match(String(run.id), /^\d+$/);
       appendFileSync(process.env.GITHUB_OUTPUT, `run_id=${run.id}\n`);
       console.log(run.html_url);
@@ -162,8 +172,8 @@ async function waitForChecks() {
 
 async function mergePull(pull, version) {
   assertMain();
-  const run = ciRun(pull);
-  assert.ok(run?.conclusion === "success" && String(run.id) === verifiedRun, "CI must pass for the verified release commit");
+  assert.ok(releaseCiRuns(pull).some((run) => String(run.id) === verifiedRun && succeeded(run)),
+    "CI must pass for the verified release commit");
   let result = api(`pulls/${pull.number}/merge-async`, {
     method: "PUT",
     acceptStatus: /(?:\(HTTP 409\)|^gh: HTTP 409)\s*$/m,
