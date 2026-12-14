@@ -73,8 +73,8 @@ test("the quota picker offers a way to the settings", (t) => {
   const { createUsageQuickPickItems } = loadStatusBar(t);
   assert.deepEqual(createUsageQuickPickItems(SNAPSHOT, "Used"), [
     { label: "$(github) Premium requests — 50% used", detail: `Plan: Pro · Resets unknown · updated ${SNAPSHOT.capturedAt.toLocaleString()}` },
-    { label: "$(gear) Change refresh interval…", action: "setRefreshInterval" },
-    { label: "$(settings-gear) Change highlight thresholds and other settings…", action: "openSettings" },
+    { label: "$(gear) Change refresh interval", action: "setRefreshInterval" },
+    { label: "$(settings-gear) Open settings", action: "openSettings" },
   ]);
   const resetDate = new Date("2026-03-15T12:00:00Z");
   const [summary] = createUsageQuickPickItems(quotaSnapshot({ percentUsed: 70, resetDate, resetDateHasTime: true }), "Remaining");
@@ -87,7 +87,7 @@ test("the quota picker offers a way to the settings", (t) => {
 test("unlimited quota is never highlighted", (t) => {
   const item = renderItem(t, { unlimited: true, percentUsed: 100 });
   assert.equal(item.backgroundColor, undefined);
-  assert.equal(item.text, "$(github) Premium Unlimited · resets unknown");
+  assert.equal(item.text, "$(github) Unlimited · resets unknown");
   assert.equal(item.tooltip.value, `**Copilot premium request quota**\n\nPlan: Pro\n\nUnlimited quota\n\nReset date unknown\n\n*Updated: ${SNAPSHOT.capturedAt.toLocaleString()}*`);
 });
 
@@ -131,7 +131,7 @@ test("stale quota shows remaining usage, overage, context, and the timed reset",
   const snapshot = quotaSnapshot({ percentUsed: 75, overageUsed: 5, overageEnabled: true, resetDate, resetDateHasTime: true });
   const usedTokens = 1300;
   new StatusBar().update({ kind: "ok", stale: true, snapshot }, "Remaining", { usedTokens }, DEFAULT_THRESHOLDS);
-  assert.equal(item.text, "$(github) Premium 25% remaining (stale) · ctx 1.3k · resets 1h 30m");
+  assert.equal(item.text, "$(github) 25% remaining (stale) · ctx 1.3k · resets 1h 30m");
   assert.equal(item.command, "copilotStatusBar.showUsage");
   assert.equal(item.tooltip.value, [
     "**Copilot premium request quota**",
