@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.4.1
+
 ## 1.4.0
 
 - Show the latest reply’s context token count for VS Code chat, Copilot,
