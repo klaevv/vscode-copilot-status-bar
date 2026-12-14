@@ -5,7 +5,7 @@
 See your premium request usage and reset countdown right in the VS Code
 status bar. Lightweight inline plugin keeps the quota and context usage always visible.
 
-`Premium 42% used · resets 3d`, or with context enabled, `Premium 42% used · ctx 21.4k · resets 3d`
+`42% used · resets 3d`, or with context enabled, `42% used · ctx 21.4k · resets 3d`
 
 - **See what’s left.** Show the percentage used or remaining, alongside the
   time until your quota resets.
@@ -78,8 +78,8 @@ Use **Copilot Status Bar: Sign In to GitHub** to sign in or pick another account
 Yellow must be below red. Values must be whole numbers from 1 to 100. Otherwise
 both thresholds reset to 80 and 90.
 
-Open **Copilot Status Bar: Open Settings**, or use the status bar menu:
-**Change highlight thresholds and other settings…**.
+Run **Copilot Status Bar: Open Settings**, or select **Open settings** from the
+status bar menu.
 
 ## Context usage
 

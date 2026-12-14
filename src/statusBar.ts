@@ -52,7 +52,7 @@ export class StatusBar {
   ) {
     const label = formatQuotaUsage(snapshot, displayMode);
     const staleSuffix = stale ? " (stale)" : "";
-    this.item.text = `$(github) Premium ${label}${staleSuffix}${contextSegment(context)} · resets ${resetText(snapshot.resetDate, snapshot.resetDateHasTime)}`;
+    this.item.text = `$(github) ${label}${staleSuffix}${contextSegment(context)} · resets ${resetText(snapshot.resetDate, snapshot.resetDateHasTime)}`;
     this.item.tooltip = renderTooltip(snapshot, stale, label, context, contextStatus);
     this.item.command = "copilotStatusBar.showUsage";
 
@@ -127,11 +127,11 @@ export function createUsageQuickPickItems(
       detail: `Plan: ${snapshot.planName} · Resets ${reset} · updated ${snapshot.capturedAt.toLocaleString()}`,
     },
     {
-      label: "$(gear) Change refresh interval…",
+      label: "$(gear) Change refresh interval",
       action: "setRefreshInterval",
     },
     {
-      label: "$(settings-gear) Change highlight thresholds and other settings…",
+      label: "$(settings-gear) Open settings",
       action: "openSettings",
     },
   ];
